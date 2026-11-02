@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
+use Templite\Cms\Http\Middleware\TrustSameOriginStateful;
 use Templite\Cms\Http\Controllers\Api\AuthController;
 use Templite\Cms\Http\Controllers\Api\ApiTokenController;
 use Templite\Cms\Http\Controllers\Api\PageController;
@@ -53,7 +54,9 @@ use Templite\Cms\Http\Middleware\EnsureMcpToken;
 */
 
 Route::prefix('api/cms')
-    ->middleware([EnsureFrontendRequestsAreStateful::class])
+    // TrustSameOriginStateful — до Sanctum: запросы с того же хоста и порта получают сессию,
+    // даже если APP_URL не совпадает с адресом сайта (порт Docker, прокси)
+    ->middleware([TrustSameOriginStateful::class, EnsureFrontendRequestsAreStateful::class])
     ->group(function () {
 
         // ---------------------------------------------------------------

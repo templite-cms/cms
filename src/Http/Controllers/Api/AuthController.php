@@ -44,6 +44,16 @@ class AuthController extends Controller
             'password' => 'required|string',
         ]);
 
+        // Вход в админку — сессионный. Сессии нет, если запрос пришёл не с адреса
+        // сайта (Sanctum не счёл его своим) — отвечаем понятно, а не падаем
+        if (!$request->hasSession()) {
+            return $this->error(
+                'Не удалось начать сессию: вход возможен только со страницы входа этого сайта. '
+                . 'Если сайт открыт по другому адресу или порту, проверьте APP_URL в .env.',
+                419
+            );
+        }
+
         $remember = $request->boolean('remember', false);
         $sessionTtl = CmsConfig::getValue('auth.session_ttl', 60);
         $rememberTtl = CmsConfig::getValue('auth.remember_ttl', 20160);
