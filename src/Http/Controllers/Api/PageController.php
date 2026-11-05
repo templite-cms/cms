@@ -175,9 +175,9 @@ class PageController extends Controller
      *     tags={"Pages"},
      *     security={{"bearerAuth":{}}},
      *     @OA\RequestBody(required=true, @OA\JsonContent(
-     *         required={"title","alias"},
+     *         required={"title"},
      *         @OA\Property(property="title", type="string"),
-     *         @OA\Property(property="alias", type="string"),
+     *         @OA\Property(property="alias", type="string", nullable=true, description="Пустой алиас для главной страницы"),
      *         @OA\Property(property="parent_id", type="integer"),
      *         @OA\Property(property="type_id", type="integer"),
      *         @OA\Property(property="template_page_id", type="integer"),
@@ -194,7 +194,7 @@ class PageController extends Controller
     {
         $data = $request->validate([
             'title' => 'required|string|max:255',
-            'alias' => 'required|string|max:255',
+            'alias' => 'nullable|string|max:255',
             'url' => 'nullable|string|max:500',
             'url_auto' => 'boolean',
             'parent_id' => 'nullable|integer|exists:pages,id',
@@ -215,6 +215,7 @@ class PageController extends Controller
         ]);
         $data = self::keepFullSeoData($data, $request);
 
+        $data['alias'] = $data['alias'] ?? '';
         $data['url_auto'] = $data['url_auto'] ?? true;
         $data['url'] = !$data['url_auto'] && !empty($data['url'])
             ? $this->manualUrl($data['url'])
