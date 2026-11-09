@@ -10,6 +10,7 @@ use Templite\Cms\Http\Resources\ActionResource;
 use Templite\Cms\Models\Action;
 use Templite\Cms\Models\Page;
 use Templite\Cms\Services\ActionCodeValidator;
+use Templite\Cms\Services\ActionRegistry;
 use Templite\Cms\Services\ActionRunner;
 
 class ActionController extends Controller
@@ -187,22 +188,7 @@ class ActionController extends Controller
 
     protected function extractClassName(string $code): ?string
     {
-        $namespace = null;
-        $class = null;
-
-        if (preg_match('/namespace\s+([\w\\\\]+)\s*;/', $code, $m)) {
-            $namespace = $m[1];
-        }
-
-        if (preg_match('/class\s+(\w+)/', $code, $m)) {
-            $class = $m[1];
-        }
-
-        if (!$class) {
-            return null;
-        }
-
-        return $namespace ? $namespace . '\\' . $class : $class;
+        return ActionRegistry::declaredClass($code);
     }
 
     /** @OA\Delete(path="/actions/{id}", summary="Удалить action", tags={"Actions"}, security={{"bearerAuth":{}}}, @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")), @OA\Response(response=200, description="Удалено")) */

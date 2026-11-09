@@ -200,7 +200,8 @@ class PageAssetCompiler
         $libraryIds = collect();
 
         // From page blocks
-        $blocks = PageBlock::where('page_id', $page->id)->with('block.libraries')->get();
+        // Общий бандл нужен и менеджеру: на странице ему видны черновики.
+        $blocks = PageBlock::where('page_id', $page->id)->visible(true)->orderBy('order')->orderBy('id')->with('block.libraries')->get();
         foreach ($blocks as $pb) {
             if ($pb->block) {
                 $libraryIds = $libraryIds->merge($pb->block->libraries->pluck('id'));
@@ -222,7 +223,7 @@ class PageAssetCompiler
     {
         $slugs = [];
 
-        $pageBlocks = PageBlock::where('page_id', $page->id)->with('block')->get();
+        $pageBlocks = PageBlock::where('page_id', $page->id)->visible(true)->orderBy('order')->orderBy('id')->with('block')->get();
         foreach ($pageBlocks as $pb) {
             if ($pb->block) {
                 $slugs[$pb->block->slug] = $pb->block;

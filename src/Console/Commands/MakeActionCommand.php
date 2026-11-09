@@ -27,7 +27,7 @@ class MakeActionCommand extends Command
         $slug = Str::kebab($name);
 
         if ($this->option('storage')) {
-            $path = storage_path("cms/actions/{$className}.php");
+            $path = storage_path("cms/actions/{$slug}.php");
             $namespace = null; // Файл будет загружен как standalone
         } else {
             $path = app_path("Cms/Actions/{$className}.php");
@@ -87,6 +87,14 @@ class {$className} implements BlockActionInterface
             'success' => 'boolean',
             'message' => 'string',
         ];
+    }
+
+    /**
+     * Требовать CSRF-токен при HTTP-вызове action.
+     */
+    public function csrfEnabled(): bool
+    {
+        return true;
     }
 
     /**

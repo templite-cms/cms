@@ -5,6 +5,7 @@ namespace Templite\Cms\Http\Controllers\Api;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\DB;
 use Templite\Cms\Http\Resources\PageBlockResource;
 use Templite\Cms\Models\BlockPreset;
 use Templite\Cms\Models\CmsConfig;
@@ -16,6 +17,7 @@ use Templite\Cms\Services\BlockDataResolver;
 use Templite\Cms\Services\BlockRenderer;
 use Templite\Cms\Services\LibraryAssetBuilder;
 use Templite\Cms\Services\CacheManager;
+use Templite\Cms\Services\PageAssetCompiler;
 
 class PageBlockController extends Controller
 {
@@ -55,7 +57,7 @@ class PageBlockController extends Controller
             'block_id' => 'required_without:copy_from|integer|exists:blocks,id',
             'copy_from' => 'nullable|integer|exists:page_blocks,id',
             'data' => 'nullable|array',
-            'order' => 'integer',
+            'order' => 'integer|min:0',
             'preset_id' => 'nullable|integer|exists:block_presets,id',
         ]);
 
@@ -84,10 +86,14 @@ class PageBlockController extends Controller
         }
 
         $data['page_id'] = $page->id;
-        if (!isset($data['order'])) {
-            $data['order'] = PageBlock::where('page_id', $page->id)->max('order') + 1;
-        }
-        $pb = PageBlock::create($data);
+        $pb = DB::transaction(function () use ($data, $page) {
+            if (isset($data['order'])) {
+                PageBlock::where('page_id', $page->id)->where('order', '>=', $data['order'])->increment('order');
+            } else {
+                $data['order'] = PageBlock::where('page_id', $page->id)->max('order') + 1;
+            }
+            return PageBlock::create($data);
+        });
 
         // Apply preset data if provided
         if ($presetId) {
@@ -107,6 +113,8 @@ class PageBlockController extends Controller
                 }
             }
         }
+
+        app(PageAssetCompiler::class)->compile($page);
 
         $this->logAction('create', 'page_block', $pb->id, [
             'page_id' => $page->id,
@@ -135,7 +143,7 @@ class PageBlockController extends Controller
         $data = $request->validate([
             'data' => 'nullable|array',
             'action_params' => 'nullable|array',
-            'status' => 'nullable|string|in:published,draft,hidden',
+            'status' => 'sometimes|required|string|in:published,draft,hidden',
             'cache_enabled' => 'nullable|boolean',
             'cache_key' => 'nullable|string|max:255',
             // Связь — только с глобальным пресетом этого же блока; null — отвязать
@@ -151,6 +159,10 @@ class PageBlockController extends Controller
 
         $this->cacheManager->invalidateBlock($pb);
 
+        if ($pb->wasChanged('status')) {
+            app(PageAssetCompiler::class)->compile(Page::findOrFail($pb->page_id));
+        }
+
         $this->logAction('update_data', 'page_block', $pb->id, ['page_id' => $pb->page_id]);
 
         return $this->success(new PageBlockResource($pb->fresh(['block', 'preset'])));
@@ -164,6 +176,7 @@ class PageBlockController extends Controller
         $blockId = $pb->block_id;
         $this->cacheManager->invalidateBlock($pb);
         $pb->delete();
+        app(PageAssetCompiler::class)->compile(Page::findOrFail($pageId));
 
         $this->logAction('delete', 'page_block', $id, ['page_id' => $pageId, 'block_id' => $blockId]);
 
@@ -173,10 +186,19 @@ class PageBlockController extends Controller
     /** @OA\Put(path="/pages/{id}/blocks/reorder", summary="Порядок блоков", tags={"Page Blocks"}, security={{"bearerAuth":{}}}, @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")), @OA\Response(response=200, description="Порядок обновлён")) */
     public function reorder(Request $request, int $id): JsonResponse
     {
-        $data = $request->validate(['items' => 'required|array', 'items.*.id' => 'required|integer', 'items.*.order' => 'required|integer']);
-        foreach ($data['items'] as $item) {
-            PageBlock::where('id', $item['id'])->where('page_id', $id)->update(['order' => $item['order']]);
-        }
+        Page::findOrFail($id);
+        $data = $request->validate([
+            'items' => 'required|array',
+            'items.*.id' => ['required', 'integer', 'distinct', Rule::exists('page_blocks', 'id')->where('page_id', $id)],
+            'items.*.order' => 'required|integer|min:0|distinct',
+        ]);
+        DB::transaction(function () use ($data, $id) {
+            foreach ($data['items'] as $item) {
+                PageBlock::where('id', $item['id'])->where('page_id', $id)->update(['order' => $item['order']]);
+            }
+        });
+
+        app(PageAssetCompiler::class)->compile(Page::findOrFail($id));
 
         $this->logAction('reorder', 'page_block', null, ['page_id' => $id]);
 

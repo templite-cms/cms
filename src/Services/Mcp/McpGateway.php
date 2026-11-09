@@ -91,7 +91,7 @@ class McpGateway
 
         $result = $this->tools->execute($name, $args, null, ToolCatalog::CHANNEL_MCP);
 
-        return ['ok' => ! isset($result['error']), 'text' => $this->tools->encodeResult($name, $result)];
+        return $this->tools->formatResult($name, $result);
     }
 
     /** @return array<int,array<string,mixed>> */

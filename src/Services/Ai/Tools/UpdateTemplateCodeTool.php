@@ -29,7 +29,7 @@ class UpdateTemplateCodeTool implements Tool
             'type' => 'object',
             'properties' => [
                 'template_id' => ['type' => 'integer', 'description' => 'ID шаблона из list_templates'],
-                'template' => ['type' => 'string', 'description' => 'Blade-обёртка страницы целиком, от <!DOCTYPE html>. Блоки подставляются директивой @yield(\'blocks\')'],
+                'template' => ['type' => 'string', 'description' => 'Blade-обёртка страницы целиком, от <!DOCTYPE html>. Блоки подставляются директивой @yield(\'blocks\'). Сохрани вывод $assets из get_template_guide.stub — он подключает CSS/JS и библиотеки'],
                 'style' => ['type' => 'string', 'description' => 'SCSS шаблона. Пустая строка удаляет файл стилей'],
                 'script' => ['type' => 'string', 'description' => 'JS шаблона. Пустая строка удаляет файл'],
             ],

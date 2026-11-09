@@ -14,9 +14,13 @@ class ToolRegistry
         private readonly ToolCatalog $catalog,
         ListPagesTool $listPages,
         GetPageTool $getPage,
+        GetPageBlockTool $getPageBlock,
+        GetPageSeoTool $getPageSeo,
         ListBlockTypesTool $listBlockTypes,
         CreatePageTool $createPage,
         AddBlockTool $addBlock,
+        ReorderPageBlocksTool $reorderPageBlocks,
+        SetPageBlockStatusTool $setPageBlockStatus,
         UpdateBlockTool $updateBlock,
         GetBlockCodeTool $getBlockCode,
         PreviewBlockTool $previewBlock,
@@ -40,6 +44,7 @@ class ToolRegistry
         ListActionsTool $listActions,
         GetActionCodeTool $getActionCode,
         CreateActionTool $createAction,
+        UpdateActionTool $updateAction,
         UpdateActionCodeTool $updateActionCode,
         AttachActionTool $attachAction,
         SetActionParamsTool $setActionParams,
@@ -74,7 +79,7 @@ class ToolRegistry
         ApplyPresetToBlockTool $applyPresetToBlock,
     ) {
         foreach ([
-            $listPages, $getPage, $listBlockTypes, $createPage, $addBlock, $updateBlock,
+            $listPages, $getPage, $getPageBlock, $getPageSeo, $listBlockTypes, $createPage, $addBlock, $reorderPageBlocks, $setPageBlockStatus, $updateBlock,
             $getBlockCode, $previewBlock, $createBlockType, $addBlockField,
             $updateBlockField, $updateBlockCode, $restoreBlockCodeVersion,
             $listMedia, $listMediaFolders, $uploadMediaFromUrl,
@@ -82,7 +87,7 @@ class ToolRegistry
             $searchCdnLibraries, $addCdnLibrary,
             $listLibraries, $listTemplates, $attachLibrary,
             $getActionGuide, $listActions, $getActionCode,
-            $createAction, $updateActionCode, $attachAction, $setActionParams, $setBlockCache, $testAction,
+            $createAction, $updateAction, $updateActionCode, $attachAction, $setActionParams, $setBlockCache, $testAction,
             $createTemplate, $getTemplateCode, $updateTemplateCode, $previewTemplate,
             $addTemplateField, $updatePage,
             $listComponents, $getComponentCode, $createComponent,
@@ -177,28 +182,33 @@ class ToolRegistry
     }
 
     /**
-     * Результат инструмента для модели. Длинный обрезается: один list_* мог
-     * занять всё окно модели. Код и справки не режутся — см. isUnbounded().
+     * Результат инструмента для модели. Слишком длинный заменяется явной
+     * JSON-ошибкой. Точечное чтение, код и справки — см. isUnbounded().
      *
      * @param  array<string,mixed>  $result
      */
     public function encodeResult(string $name, array $result): string
     {
+        return $this->formatResult($name, $result)['text'];
+    }
+
+    /** JSON остаётся целым; превышение лимита — явная ошибка с направлением для повтора. */
+    public function formatResult(string $name, array $result): array
+    {
         // Битый UTF-8 из файлов или внешних API не должен превращать результат в пустую строку.
         $json = (string) json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 
-        if ($this->isUnbounded($name)) {
-            return $json;
-        }
-
         $limit = \Templite\Cms\Services\Ai\Runs\RunSettings::toolResultLimit();
         $length = mb_strlen($json);
-
-        if ($length <= $limit) {
-            return $json;
+        if (!$this->isUnbounded($name) && $length > $limit) {
+            $result = [
+                'error' => 'result_too_large', 'truncated' => true, 'tool' => $name,
+                'original_chars' => $length, 'limit' => $limit,
+                'hint' => 'Для get_page используй with_data=false, offset/limit или with_blocks=false. Полные данные: get_page_block для блока, get_page_seo для SEO.',
+            ];
+            $json = (string) json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         }
-
-        return mb_substr($json, 0, $limit).'…[обрезано '.($length - $limit).' символов; запроси точечнее]';
+        return ['ok' => !isset($result['error']), 'text' => $json];
     }
 
     /**
@@ -209,7 +219,7 @@ class ToolRegistry
      */
     private function isUnbounded(string $name): bool
     {
-        return str_starts_with($name, 'get_')
+        return in_array($name, ['get_page_block', 'get_page_seo'], true) || str_starts_with($name, 'get_')
             && (str_ends_with($name, '_code') || str_ends_with($name, '_guide'));
     }
 }

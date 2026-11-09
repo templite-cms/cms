@@ -233,6 +233,46 @@
       "_save-BiBE8Men.js"
     ]
   },
+  "_Edit-Bbd9GzBr.js": {
+    "file": "assets/Edit-Bbd9GzBr.js",
+    "name": "Edit",
+    "imports": [
+      "_EditSidePanel-dsOdTbWM.js",
+      "_x-CuOWXDIc.js",
+      "_vuedraggable.umd-DP9ogfXk.js",
+      "_BlockDataFieldsTab-DOquDNHg.js",
+      "_zap-ZF9n3rfB.js",
+      "_useApi-B9Yvr7I0.js",
+      "_DateField.vue_vue_type_style_index_0_lang-AWnM9HLT.js",
+      "_trash-2-D--sC5gV.js",
+      "_Modal-DFk22f1Y.js",
+      "_TextField-CW1Sr1kl.js",
+      "_RadioField-C57EdloO.js",
+      "_useCmsUrl-BMH6Mdh_.js",
+      "_transliterate-CfUtte1u.js",
+      "_save-BiBE8Men.js",
+      "_external-link-D-6vcoZg.js",
+      "_lucide-vue-next-CftrwK51.js",
+      "_mountPage-oAGecqE4.js",
+      "_aiBridge-aqk1dWQM.js",
+      "_inbox-BQlNvTYT.js",
+      "_refresh-cw-g88GDjr5.js",
+      "_plus-BdxGpCkQ.js",
+      "_ruler-D1WT4NKD.js",
+      "_search-ITz7hQUi.js",
+      "_chevron-down-pL4huxTV.js",
+      "_chevron-right-BrRnxeRr.js",
+      "_SelectField-ClXbagyX.js",
+      "_SlugField-DsJdEW54.js",
+      "_MediaPicker-D7Ntx6Hc.js",
+      "_BlockFieldRenderer-CM-W5VsY.js",
+      "_html2canvas.esm-BfYXEYrK.js",
+      "_NumberField-Dpg8hR3u.js",
+      "_CheckboxField-60acDb3G.js",
+      "_check-D7sgkfv8.js",
+      "_useUnsavedChanges-CAwcoqX1.js"
+    ]
+  },
   "_Edit-Bm1pL81A.js": {
     "file": "assets/Edit-Bm1pL81A.js",
     "name": "Edit",
@@ -357,45 +397,6 @@
       "_plus-BdxGpCkQ.js",
       "_useUnsavedChanges-CAwcoqX1.js",
       "_save-BiBE8Men.js"
-    ]
-  },
-  "_Edit-X-xaH7d1.js": {
-    "file": "assets/Edit-X-xaH7d1.js",
-    "name": "Edit",
-    "imports": [
-      "_EditSidePanel-dsOdTbWM.js",
-      "_x-CuOWXDIc.js",
-      "_vuedraggable.umd-DP9ogfXk.js",
-      "_BlockDataFieldsTab-DOquDNHg.js",
-      "_zap-ZF9n3rfB.js",
-      "_useApi-B9Yvr7I0.js",
-      "_DateField.vue_vue_type_style_index_0_lang-AWnM9HLT.js",
-      "_trash-2-D--sC5gV.js",
-      "_Modal-DFk22f1Y.js",
-      "_TextField-CW1Sr1kl.js",
-      "_RadioField-C57EdloO.js",
-      "_useCmsUrl-BMH6Mdh_.js",
-      "_transliterate-CfUtte1u.js",
-      "_save-BiBE8Men.js",
-      "_external-link-D-6vcoZg.js",
-      "_lucide-vue-next-CftrwK51.js",
-      "_mountPage-oAGecqE4.js",
-      "_aiBridge-aqk1dWQM.js",
-      "_refresh-cw-g88GDjr5.js",
-      "_plus-BdxGpCkQ.js",
-      "_ruler-D1WT4NKD.js",
-      "_search-ITz7hQUi.js",
-      "_chevron-down-pL4huxTV.js",
-      "_chevron-right-BrRnxeRr.js",
-      "_SelectField-ClXbagyX.js",
-      "_SlugField-DsJdEW54.js",
-      "_MediaPicker-D7Ntx6Hc.js",
-      "_BlockFieldRenderer-CM-W5VsY.js",
-      "_html2canvas.esm-BfYXEYrK.js",
-      "_NumberField-Dpg8hR3u.js",
-      "_CheckboxField-60acDb3G.js",
-      "_check-D7sgkfv8.js",
-      "_useUnsavedChanges-CAwcoqX1.js"
     ]
   },
   "_Edit-iJVNEKdH.js": {
@@ -2436,14 +2437,14 @@
     ]
   },
   "packages/templite/cms/resources/js/entries/pages-edit.js": {
-    "file": "assets/pages-edit-DsXiIdzX.js",
+    "file": "assets/pages-edit-CDUp5ab7.js",
     "name": "pages-edit",
     "src": "packages/templite/cms/resources/js/entries/pages-edit.js",
     "isEntry": true,
     "imports": [
       "_mountPage-oAGecqE4.js",
       "_DateField.vue_vue_type_style_index_0_lang-AWnM9HLT.js",
-      "_Edit-X-xaH7d1.js",
+      "_Edit-Bbd9GzBr.js",
       "_x-CuOWXDIc.js",
       "_EditSidePanel-dsOdTbWM.js",
       "_save-BiBE8Men.js",
@@ -2961,7 +2962,7 @@
     ]
   },
   "packages/templite/cms/resources/scss/app.scss": {
-    "file": "assets/app-BLQ3sv6S.css",
+    "file": "assets/app-DVBlxlbO.css",
     "src": "packages/templite/cms/resources/scss/app.scss",
     "isEntry": true
   },
@@ -3912,14 +3913,14 @@
     ]
   },
   "vendor/templite/cms/resources/js/entries/pages-edit.js": {
-    "file": "assets/pages-edit-H4I9hdOt.js",
+    "file": "assets/pages-edit--BkILHI0.js",
     "name": "pages-edit",
     "src": "vendor/templite/cms/resources/js/entries/pages-edit.js",
     "isEntry": true,
     "imports": [
       "_mountPage-oAGecqE4.js",
       "_DateField.vue_vue_type_style_index_0_lang-AWnM9HLT.js",
-      "_Edit-X-xaH7d1.js",
+      "_Edit-Bbd9GzBr.js",
       "_x-CuOWXDIc.js",
       "_EditSidePanel-dsOdTbWM.js",
       "_save-BiBE8Men.js",

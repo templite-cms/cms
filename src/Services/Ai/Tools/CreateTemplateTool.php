@@ -28,7 +28,7 @@ class CreateTemplateTool implements Tool
             'properties' => [
                 'name' => ['type' => 'string', 'description' => 'Название для админки'],
                 'slug' => ['type' => 'string', 'description' => 'Ключ латиницей через дефис — по нему называется каталог файлов шаблона'],
-                'template' => ['type' => 'string', 'description' => 'Blade-обёртка страницы целиком, от <!DOCTYPE html>. Блоки страницы подставляются директивой @yield(\'blocks\') — без неё страница отрендерится пустой'],
+                'template' => ['type' => 'string', 'description' => 'Blade-обёртка страницы целиком, от <!DOCTYPE html>. Блоки страницы подставляются директивой @yield(\'blocks\'). Сохрани вывод $assets из get_template_guide.stub — он подключает CSS/JS и библиотеки'],
                 'style' => ['type' => 'string', 'description' => 'SCSS шаблона: общие стили сайта'],
                 'script' => ['type' => 'string', 'description' => 'JS шаблона'],
             ],

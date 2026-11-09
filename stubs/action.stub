@@ -8,7 +8,7 @@
  * которые становятся доступны в Blade-шаблоне блока.
  *
  * Класс ОБЯЗАН реализовать интерфейс BlockActionInterface
- * с тремя методами: params(), returns(), handle().
+ * с четырьмя методами: params(), returns(), handle(), csrfEnabled().
  */
 
 namespace App\Actions;

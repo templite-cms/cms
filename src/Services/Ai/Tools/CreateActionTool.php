@@ -29,7 +29,7 @@ class CreateActionTool implements Tool
                 'name' => ['type' => 'string', 'description' => 'Название для админки'],
                 'slug' => ['type' => 'string', 'description' => 'Ключ латиницей через дефис. По нему action зовётся в шаблоне: $actions[\'slug\']'],
                 'description' => ['type' => 'string', 'description' => 'Что делает action'],
-                'allow_http' => ['type' => 'boolean', 'description' => 'Разрешить вызов по адресу /action/{slug} — нужно для форм и ajax'],
+                'allow_http' => ['type' => 'boolean', 'default' => false, 'description' => 'Разрешить вызов по адресу /action/{slug} — нужно для форм и ajax. По умолчанию выключено'],
                 'code' => ['type' => 'string', 'description' => 'PHP-код класса целиком. Структуру и ограничения смотри в get_action_guide'],
             ],
             'required' => ['name', 'slug'],
@@ -46,8 +46,12 @@ class CreateActionTool implements Tool
             'name' => (string) ($args['name'] ?? ''),
             'slug' => (string) ($args['slug'] ?? ''),
             'description' => $args['description'] ?? null,
-            'allow_http' => isset($args['allow_http']) ? (bool) $args['allow_http'] : null,
         ], fn ($value) => $value !== null);
+
+        if (array_key_exists('allow_http', $args)) {
+            // Валидирует API: строка "false" не должна превратиться в true.
+            $payload['allow_http'] = $args['allow_http'];
+        }
 
         $request = Request::create('/api/cms/actions', 'POST', $payload);
         $request->setUserResolver(fn () => $this->currentManager());

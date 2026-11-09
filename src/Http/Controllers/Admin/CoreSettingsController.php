@@ -67,6 +67,19 @@ class CoreSettingsController extends Controller
             ]
         );
 
+        // Страница получает настройки напрямую, без API: MCP-переключатель
+        // должен появляться и на новой установке, и после обновления.
+        CmsConfig::updateOrCreate(
+            ['key' => 'mcp.enabled'],
+            [
+                'type' => 'boolean',
+                'group' => 'system',
+                'label' => 'MCP-доступ',
+                'description' => 'Разрешить внешним AI-клиентам (Claude Code, Cursor и др.) работать с сайтом через @templite/mcp-server. Токены менеджеры выпускают в своём профиле.',
+                'order' => 50,
+            ]
+        );
+
         $settings = CmsConfig::orderBy('order')->get();
 
         $grouped = $settings->groupBy('group')->map(function ($items) {

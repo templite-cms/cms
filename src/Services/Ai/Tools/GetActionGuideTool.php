@@ -43,7 +43,8 @@ class GetActionGuideTool extends GuideTool
             'on_validation_error' => 'Отказ валидатора приходит списком строк с номерами — исправляй по нему точечно, а не переписывай код наугад.',
             'when_to_use' => 'Любая серверная логика — выборка из базы, внешние API, обработка форм — живёт только в action. В Blade блока логики нет: он выводит $fields, $global и $actions.',
             'cache' => 'Кэш HTML — флаг у каждого блока на странице (cache_enabled в get_page), по умолчанию включён. Закэшированный блок с action покажет всем один и тот же результат, поэтому после attach_action выключи кэш его экземпляров через set_block_cache — attach_action вернёт их список. Action, который вызывается только из JS через /action/{slug}, к блоку не подключается и кэшу не мешает.',
-            'allow_http' => 'allow_http=true открывает вызов action по адресу /action/{slug} — нужно для форм и ajax. Требовать ли CSRF-токен, решает csrfEnabled() в коде.',
+            'allow_http' => 'allow_http=true открывает вызов action по адресу /action/{slug} — нужно для форм и ajax. По умолчанию доступ выключен. Флаг можно передать в create_action; в MCP его меняет update_action(action_id, allow_http) без пересохранения кода. Требовать ли CSRF-токен, решает csrfEnabled() в коде.',
+            'storage_format' => 'storage/cms/actions/{slug}.php содержит один именованный класс с уникальным полным именем, implements BlockActionInterface и всеми четырьмя методами из interface. Возвращать экземпляр из файла не требуется: реестр создаёт его сам. Анонимный return new class не поддерживается.',
             'restrictions' => [
                 'Ровно один именованный класс в файле, обязательно implements BlockActionInterface.',
                 'Анонимные классы (new class), eval, exit/die, include/require и backtick-оператор запрещены.',

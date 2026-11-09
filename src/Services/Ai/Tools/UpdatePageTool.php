@@ -3,6 +3,7 @@
 namespace Templite\Cms\Services\Ai\Tools;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Templite\Cms\Http\Controllers\Api\PageController;
 use Templite\Cms\Models\Page;
 use Templite\Cms\Models\TemplatePage;
@@ -15,6 +16,7 @@ use Templite\Cms\Services\Ai\EditorContext;
  */
 class UpdatePageTool implements Tool
 {
+    use ChecksManagerPermission;
     public function name(): string
     {
         return 'update_page';
@@ -30,6 +32,9 @@ class UpdatePageTool implements Tool
                 'alias' => ['type' => 'string', 'description' => 'ЧПУ-сегмент латиницей. Меняет адрес страницы — старые ссылки перестанут работать'],
                 'template_id' => ['type' => 'integer', 'description' => 'ID шаблона из list_templates. 0 — отвязать шаблон'],
                 'status' => ['type' => 'integer', 'enum' => [0, 1], 'description' => '1 — опубликована, 0 — скрыта'],
+                'seo_data' => ['type' => ['object', 'null'], 'description' => 'Частичное обновление SEO-ключей. Остальные ключи сохраняются; null очищает объект'],
+                'social_data' => ['type' => ['object', 'null'], 'description' => 'Частичное обновление og_title, og_description, og_image. Остальные ключи сохраняются; null очищает объект'],
+                'img' => ['type' => ['integer', 'null'], 'description' => 'ID изображения из медиатеки; null — убрать изображение'],
             ],
             'required' => ['page_id'],
         ];
@@ -37,8 +42,16 @@ class UpdatePageTool implements Tool
 
     public function execute(array $args, ?EditorContext $ctx): array
     {
+        if ($denied = $this->denyWithoutPermission('pages.edit')) return $denied;
+        return DB::transaction(fn () => $this->updatePage($args));
+    }
+
+    private function updatePage(array $args): array
+    {
+        validator($args, ['page_id' => 'required|integer', 'template_id' => 'sometimes|integer|min:0',
+            'seo_data' => 'sometimes|nullable|array', 'social_data' => 'sometimes|nullable|array'])->validate();
         $pageId = (int) ($args['page_id'] ?? 0);
-        $page = Page::find($pageId);
+        $page = Page::lockForUpdate()->find($pageId);
 
         if (!$page) {
             return ['error' => 'page_not_found', 'page_id' => $pageId];
@@ -46,14 +59,16 @@ class UpdatePageTool implements Tool
 
         $payload = [];
 
-        foreach (['title', 'alias'] as $key) {
-            if (isset($args[$key]) && is_string($args[$key])) {
+        foreach (['title', 'alias', 'status', 'img'] as $key) {
+            if (array_key_exists($key, $args)) {
                 $payload[$key] = $args[$key];
             }
         }
 
-        if (isset($args['status'])) {
-            $payload['status'] = (int) $args['status'] ? 1 : 0;
+        foreach (['seo_data', 'social_data'] as $key) {
+            if (array_key_exists($key, $args)) {
+                $payload[$key] = $args[$key] === null ? null : array_replace($page->{$key} ?? [], $args[$key]);
+            }
         }
 
         if (array_key_exists('template_id', $args)) {
@@ -73,7 +88,7 @@ class UpdatePageTool implements Tool
         }
 
         if ($payload === []) {
-            return ['error' => 'nothing_to_update', 'message' => 'Передай хотя бы одно из полей: title, alias, template_id, status.'];
+            return ['error' => 'nothing_to_update', 'message' => 'Передай title, alias, template_id, status, seo_data, social_data или img.'];
         }
 
         $request = Request::create("/api/cms/pages/{$pageId}", 'PUT', $payload);
@@ -95,6 +110,7 @@ class UpdatePageTool implements Tool
             // чтобы агент дал пользователю рабочую ссылку.
             'url' => $fresh?->url,
             'template_id' => $fresh?->template_page_id,
+            'updated_fields' => array_keys($payload),
         ];
     }
 }

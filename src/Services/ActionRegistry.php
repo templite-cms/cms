@@ -109,20 +109,43 @@ class ActionRegistry implements RegistryInterface
     /**
      * Полное имя класса, объявленного в коде action, либо null.
      *
-     * Разбор тот же, что в Api\ActionController::extractClassName(): файл
-     * проходит валидатор, а тот допускает ровно один именованный класс и
-     * запрещает анонимные. Промах регулярки не опаснее прежнего поведения —
-     * управление просто уходит в require.
+     * Комментарии и строки могут содержать примеры class/namespace.
+     * Учитываем только PHP-токены объявления, иначе повторный resolve()
+     * пропустит уже загруженный класс и выполнит require второй раз.
      */
     public static function declaredClass(string $code): ?string
     {
-        if (!preg_match('/class\s+(\w+)/', $code, $m)) {
-            return null;
+        $tokens = array_values(array_filter(token_get_all($code), fn ($token) =>
+            !is_array($token) || !in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)
+        ));
+        $namespace = '';
+        $count = count($tokens);
+
+        for ($i = 0; $i < $count; $i++) {
+            $token = $tokens[$i];
+            if (!is_array($token)) {
+                continue;
+            }
+
+            if ($token[0] === T_NAMESPACE) {
+                $namespace = '';
+                for ($i++; $i < $count; $i++) {
+                    if ($tokens[$i] === ';' || $tokens[$i] === '{') {
+                        break;
+                    }
+                    if (is_array($tokens[$i])) {
+                        $namespace .= $tokens[$i][1];
+                    }
+                }
+            } elseif ($token[0] === T_CLASS) {
+                $name = $tokens[$i + 1] ?? null;
+                if (is_array($name) && $name[0] === T_STRING) {
+                    return $namespace !== '' ? $namespace.'\\'.$name[1] : $name[1];
+                }
+            }
         }
 
-        return preg_match('/namespace\s+([\w\\\\]+)\s*;/', $code, $ns)
-            ? $ns[1] . '\\' . $m[1]
-            : $m[1];
+        return null;
     }
 
     /**
@@ -289,12 +312,13 @@ class ActionRegistry implements RegistryInterface
         $declaredBefore = get_declared_classes();
         $class = require $path;
 
-        // Формат 1: файл возвращает экземпляр (return new class implements ... {})
+        // Файл может возвращать экземпляр своего именованного класса.
+        // Анонимные классы отклоняются валидатором до подключения файла.
         if ($class instanceof BlockActionInterface) {
             return $class;
         }
 
-        // Формат 2: файл объявляет именованный класс (как в stubs/action.stub:
+        // Обычно файл только объявляет именованный класс (как в stubs/action.stub:
         // namespace App\Actions; class MyAction implements BlockActionInterface {}).
         // require такого файла возвращает int(1), поэтому ищем класс,
         // объявленный этим файлом, и инстанцируем его через контейнер.
