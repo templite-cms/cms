@@ -55,7 +55,7 @@ create_block_preset { block_id: <id>, name: "По умолчанию", type: "lo
 
 ### 7. Библиотеки и action (если нужны)
 - Библиотека: `list_libraries` (может уже быть) → `search_cdn_libraries` → `add_cdn_library` → `attach_library { library_id, target: "block", target_id: <id блока> }`. Подробности — `get_assets_guide`.
-- Action: `get_action_guide` → `list_actions` (может уже быть) → `create_action` → `test_action` → `attach_action { action_id, block_id }`.
+- Action: `get_action_guide` → `list_actions` (может уже быть) → `validate_action_code` → `create_action` → `attach_action { action_id, block_id }`.
 
 ### 8. Поставь на страницу
 ```

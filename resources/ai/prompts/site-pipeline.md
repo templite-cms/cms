@@ -39,7 +39,7 @@
 3. **Компоненты** из `<!-- COMPONENT -->`: `get_component_guide` → `create_component` для `site-header` и `site-footer` (данные — из `$global['ключ']`) → `preview_component`.
 4. **Шаблон**: `get_template_guide` → `create_template` (полный HTML, `@yield('blocks')`, вызов `<x-cms::site-header />` и `<x-cms::site-footer />`) → `preview_template` → `attach_library` для общих библиотек.
 5. **Блоки** из `<!-- BLOCK -->` — по сценарию block-builder: `create_block_type` → `add_block_field` (дочерние — с `parent_id`) → `preview_block` → `update_block_code` → `create_block_preset` (`type: "local"`, `is_default: true`).
-6. **Серверная логика** (формы, внешние API, выборки) — только в action: `get_action_guide` → `create_action` → `test_action` → `attach_action`.
+6. **Серверная логика** (формы, внешние API, выборки) — только в action: `get_action_guide` → `validate_action_code` → `create_action` → `attach_action`.
 7. **Страницы**: `create_page` → `update_page { template_id }` → `add_block_to_page` с реальным контентом. Блокам с action — `set_block_cache { enabled: false }`.
 8. **Картинки**: `upload_media_from_url` → id файла в поля `img`/`file` (подробно — `get_media_guide`).
 

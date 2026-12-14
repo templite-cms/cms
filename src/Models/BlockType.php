@@ -14,6 +14,7 @@ class BlockType extends Model implements Exportable
     protected $fillable = [
         'name',
         'slug',
+        'icon',
         'description',
         'type',
         'order',
@@ -44,6 +45,7 @@ class BlockType extends Model implements Exportable
         return [
             'name' => $this->name,
             'slug' => $this->slug,
+            'icon' => $this->icon,
             'description' => $this->description,
             'type' => $this->type,
             'order' => $this->order,

@@ -4,6 +4,10 @@ namespace Templite\Cms\Http\Controllers\Api;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Templite\Cms\Services\Ai\Tools\ToolCatalog;
+use Templite\Cms\Services\Ai\Tools\ToolRegistry;
+use Templite\Cms\Services\Mcp\McpCodeFiles;
 use Templite\Cms\Services\Mcp\McpGateway;
 use Templite\Cms\Services\Mcp\McpPrompts;
 use Templite\Cms\Services\Mcp\McpScope;
@@ -36,6 +40,37 @@ class McpController extends Controller
 
         // Хэш после вызова: прокси перечитает манифест, если набор изменился.
         return $this->success($result)->header('X-Mcp-Manifest-Hash', $this->gateway->manifest($scope)['hash']);
+    }
+
+    public function download(Request $request, string $id, McpCodeFiles $files, ToolRegistry $tools): Response
+    {
+        if (!$tools->allows('get_code_files', ToolCatalog::CHANNEL_MCP, $this->scope($request))) {
+            return $this->error('Недостаточно прав для скачивания.', 403);
+        }
+        $manager = $request->user();
+        $record = $files->lookup($manager->currentAccessToken(), $id);
+        if (!$record) {
+            return $this->error('Ссылка недоступна или срок её действия истёк.', 404);
+        }
+        if (!$manager->hasPermission(McpCodeFiles::permission($record['selector']))) {
+            return $this->error('Недостаточно прав для скачивания.', 403);
+        }
+        $stream = $files->open($record);
+        if (!$stream) {
+            return $this->error('Исходник изменился или удалён. Повтори get_code_files.', 409);
+        }
+
+        return response()->streamDownload(static function () use ($stream) {
+            try {
+                fpassthru($stream);
+            } finally {
+                fclose($stream);
+            }
+        }, $record['name'], [
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function prompt(Request $request, string $name): JsonResponse

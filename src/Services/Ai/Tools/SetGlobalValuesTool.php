@@ -3,6 +3,7 @@
 namespace Templite\Cms\Services\Ai\Tools;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Templite\Cms\Http\Controllers\Api\GlobalSettingsController;
 use Templite\Cms\Services\Ai\EditorContext;
 use Templite\Cms\Services\Ai\Settings\GlobalValueWriter;
@@ -10,9 +11,8 @@ use Templite\Cms\Services\Ai\Settings\GlobalValueWriter;
 /**
  * Заполнение глобальных полей значениями.
  *
- * При открытом экране значений запись уходит не в базу, а в форму: экран
- * /cms/settings сохраняет все values разом, и правка мимо формы прожила бы
- * ровно до нажатия пользователем «Сохранить».
+ * На открытом экране настроек пользователь проверяет и сохраняет
+ * предложенные значения вместе со своими изменениями.
  */
 class SetGlobalValuesTool implements Tool
 {
@@ -69,7 +69,7 @@ class SetGlobalValuesTool implements Tool
         $request = Request::create('/api/cms/settings/values', 'PUT', ['values' => $values]);
         $request->setUserResolver(fn () => auth()->user());
 
-        $response = app(GlobalSettingsController::class)->saveValues($request);
+        $response = DB::transaction(fn () => app(GlobalSettingsController::class)->saveValues($request));
         $payload = $response->getData(true);
 
         // Как у соседних инструментов, которые тоже проксируют контроллер

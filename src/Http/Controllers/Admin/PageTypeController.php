@@ -35,14 +35,8 @@ class PageTypeController extends Controller
         ], ['title' => $pageType->name]);
     }
 
-    /**
-     * Создание нового типа страницы.
-     * Экран: PageTypes/Edit (пустая форма)
-     */
-    public function create(): Response
+    public function create(): \Illuminate\Http\RedirectResponse
     {
-        return CmsResponse::page('packages/templite/cms/resources/js/entries/page-types-edit.js', [
-            'pageType' => null,
-        ], ['title' => 'Новый тип страницы']);
+        return redirect()->route('cms.page-types.index', ['create' => 1]);
     }
 }

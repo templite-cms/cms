@@ -4,13 +4,15 @@ namespace Templite\Cms\Http\Controllers\Api;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Templite\Cms\Http\Resources\GlobalFieldResource;
 use Templite\Cms\Models\GlobalField;
 use Templite\Cms\Models\GlobalFieldPage;
 use Templite\Cms\Models\GlobalFieldSection;
-use Templite\Cms\Models\GlobalFieldValue;
 use Templite\Cms\Services\CacheManager;
+use Templite\Cms\Services\FieldDuplicator;
 use Templite\Cms\Services\GlobalSettingsFormData;
+use Templite\Cms\Services\GlobalSettingsValues;
 
 class GlobalSettingsController extends Controller
 {
@@ -147,13 +149,14 @@ class GlobalSettingsController extends Controller
     public function storeField(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'name' => 'required|string|max:255', 'type' => 'required|string', 'key' => 'required|string|max:255',
+            'name' => 'required|string|max:255', 'type' => 'required|string', 'key' => ['required', 'string', 'max:255', Rule::unique('global_fields')->where('parent_id', $request->input('parent_id'))],
             'parent_id' => 'nullable|integer|exists:global_fields,id',
             'default_value' => 'nullable|string', 'data' => 'nullable|array',
             'global_field_page_id' => 'nullable|integer|exists:global_field_pages,id',
             'global_field_section_id' => 'nullable|integer|exists:global_field_sections,id', 'order' => 'integer',
         ]);
         $field = GlobalField::create($data);
+        $this->cacheManager->invalidateGlobalFields();
 
         $this->logAction('create', 'global_settings', $field->id, ['name' => $field->name, 'key' => $field->key, 'entity' => 'field']);
 
@@ -165,14 +168,25 @@ class GlobalSettingsController extends Controller
     {
         $field = GlobalField::findOrFail($id);
         $data = $request->validate([
-            'name' => 'sometimes|string|max:255', 'type' => 'sometimes|string', 'key' => 'sometimes|string',
+            'name' => 'sometimes|string|max:255', 'type' => 'sometimes|string', 'key' => ['sometimes', 'string', 'max:255', Rule::unique('global_fields')->where('parent_id', $field->parent_id)->ignore($id)],
             'default_value' => 'nullable|string', 'data' => 'nullable|array', 'order' => 'integer',
         ]);
         $field->update($data);
+        $this->cacheManager->invalidateGlobalFields();
 
         $this->logAction('update', 'global_settings', $field->id, ['name' => $field->name, 'key' => $field->key, 'entity' => 'field']);
 
         return $this->success(new GlobalFieldResource($field->fresh(['values', 'children'])));
+    }
+
+    public function duplicateField(int $id, FieldDuplicator $duplicator): JsonResponse
+    {
+        $field = GlobalField::whereNull('parent_id')->findOrFail($id);
+        $created = $duplicator->duplicate($field);
+        $this->cacheManager->invalidateGlobalFields();
+        $this->logAction('create', 'global_settings', $created->first()->id, ['source_id' => $id, 'entity' => 'field']);
+
+        return $this->success(GlobalFieldResource::collection($created), 'Поле скопировано.', 201);
     }
 
     /** @OA\Delete(path="/settings/fields/{id}", summary="Удалить поле", tags={"Global Settings"}, security={{"bearerAuth":{}}}, @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")), @OA\Response(response=200, description="Удалено")) */
@@ -181,6 +195,7 @@ class GlobalSettingsController extends Controller
         $field = GlobalField::findOrFail($id);
         $name = $field->name;
         $field->delete();
+        $this->cacheManager->invalidateGlobalFields();
 
         $this->logAction('delete', 'global_settings', $id, ['name' => $name, 'entity' => 'field']);
 
@@ -259,55 +274,7 @@ class GlobalSettingsController extends Controller
     {
         $data = $request->validate(['values' => 'required|array']);
 
-        // Build key->id map for resolving field keys to IDs
-        $fieldMap = GlobalField::pluck('id', 'key')->toArray();
-
-        // Типы полей, для которых массив — это значение, а не repeater
-        $fieldTypeMap = GlobalField::pluck('type', 'id')->toArray();
-        $scalarArrayTypes = ['select', 'link'];
-
-        foreach ($data['values'] as $fieldKey => $value) {
-            // Resolve: if numeric use directly, otherwise look up by key
-            $fieldId = is_numeric($fieldKey) ? (int) $fieldKey : ($fieldMap[$fieldKey] ?? null);
-            if (!$fieldId) continue;
-
-            $fieldType = $fieldTypeMap[$fieldId] ?? null;
-
-            if (is_array($value)) {
-                // Не-repeater типы (link {url,target}, select multiple [val1,val2]) — JSON-строка
-                if (!array_is_list($value) || in_array($fieldType, $scalarArrayTypes)) {
-                    GlobalFieldValue::updateOrCreate(
-                        ['global_field_id' => $fieldId, 'parent_id' => null],
-                        ['value' => json_encode($value)]
-                    );
-                } else {
-                    // Последовательный массив — повторитель: удаляем старые и создаём новые
-                    GlobalFieldValue::where('global_field_id', $fieldId)->whereNull('parent_id')->delete();
-                    foreach ($value as $index => $item) {
-                        if (is_array($item)) {
-                            $parentValue = GlobalFieldValue::create([
-                                'global_field_id' => $fieldId, 'value' => null, 'order' => $index,
-                            ]);
-                            foreach ($item as $childKey => $childValue) {
-                                $childFieldId = is_numeric($childKey) ? (int) $childKey : ($fieldMap[$childKey] ?? null);
-                                if (!$childFieldId) continue;
-                                GlobalFieldValue::create([
-                                    'global_field_id' => $childFieldId,
-                                    'parent_id' => $parentValue->id,
-                                    'value' => is_string($childValue) ? $childValue : json_encode($childValue),
-                                    'order' => 0,
-                                ]);
-                            }
-                        }
-                    }
-                }
-            } else {
-                GlobalFieldValue::updateOrCreate(
-                    ['global_field_id' => $fieldId, 'parent_id' => null],
-                    ['value' => $value]
-                );
-            }
-        }
+        app(GlobalSettingsValues::class)->save($data['values']);
 
         $this->cacheManager->invalidateGlobalFields();
 

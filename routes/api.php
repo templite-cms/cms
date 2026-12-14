@@ -126,6 +126,7 @@ Route::prefix('api/cms')
             // -----------------------------------------------------------
             Route::prefix('mcp')->middleware(EnsureMcpToken::class)->group(function () {
                 Route::get('/manifest', [McpController::class, 'manifest'])->name('cms.api.mcp.manifest');
+                Route::get('/files/{id}', [McpController::class, 'download'])->where('id', '[a-f0-9]{32}')->name('cms.api.mcp.files.show');
                 Route::post('/call', [McpController::class, 'call'])->name('cms.api.mcp.call');
                 Route::get('/prompts/{name}', [McpController::class, 'prompt'])->where('name', '[a-z0-9-]+')->name('cms.api.mcp.prompt');
             });
@@ -228,6 +229,7 @@ Route::prefix('api/cms')
             Route::get('/blocks/{blockId}/fields', [BlockFieldController::class, 'index'])->name('cms.api.block-fields.index');
             Route::post('/blocks/{blockId}/fields', [BlockFieldController::class, 'store'])->name('cms.api.block-fields.store');
             Route::put('/block-fields/{id}', [BlockFieldController::class, 'update'])->name('cms.api.block-fields.update');
+            Route::post('/block-fields/{id}/duplicate', [BlockFieldController::class, 'duplicate'])->name('cms.api.block-fields.duplicate');
             Route::delete('/block-fields/{id}', [BlockFieldController::class, 'destroy'])->name('cms.api.block-fields.destroy');
             Route::put('/blocks/{blockId}/fields/reorder', [BlockFieldController::class, 'reorder'])->name('cms.api.block-fields.reorder');
 
@@ -437,6 +439,7 @@ Route::prefix('api/cms')
             Route::post('/settings/fields', [GlobalSettingsController::class, 'storeField'])->name('cms.api.settings.fields.store');
             Route::put('/settings/fields/reorder', [GlobalSettingsController::class, 'reorderFields'])->name('cms.api.settings.fields.reorder');
             Route::put('/settings/fields/{id}', [GlobalSettingsController::class, 'updateField'])->name('cms.api.settings.fields.update');
+            Route::post('/settings/fields/{id}/duplicate', [GlobalSettingsController::class, 'duplicateField'])->name('cms.api.settings.fields.duplicate');
             Route::delete('/settings/fields/{id}', [GlobalSettingsController::class, 'destroyField'])->name('cms.api.settings.fields.destroy');
 
             // -----------------------------------------------------------

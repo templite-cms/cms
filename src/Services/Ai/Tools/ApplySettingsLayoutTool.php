@@ -54,7 +54,7 @@ class ApplySettingsLayoutTool implements Tool
         $field = [
             'type' => 'object',
             'properties' => [
-                'key' => ['type' => 'string', 'description' => 'snake_case: site_phone. Ключ уникален по всему сайту, включая вложенные поля повторителей: при записи значений ключи резолвятся плоской картой ключ → id, поэтому одинаковых имён не бывает даже у полей разных повторителей — ссылкам в двух повторителях давай socials_url и partner_url, а не url в обоих'],
+                'key' => ['type' => 'string', 'description' => 'snake_case, например site_phone. Корневой ключ уникален на сайте, вложенный — внутри родительского массива.'],
                 'name' => ['type' => 'string', 'description' => 'Подпись поля в админке'],
                 'type' => ['type' => 'string', 'enum' => SettingsKeyRules::TYPES],
                 'hint' => ['type' => 'string', 'description' => 'Подсказка под полем'],
@@ -71,6 +71,9 @@ class ApplySettingsLayoutTool implements Tool
             'description' => 'Вложенные поля — только для типа array (повторителя)',
             'items' => $field,
         ];
+
+        $nested = $fieldWithChildren;
+        $nested['properties']['children']['items'] = $fieldWithChildren;
 
         return [
             'type' => 'object',
@@ -95,7 +98,7 @@ class ApplySettingsLayoutTool implements Tool
                         'properties' => [
                             'name' => ['type' => 'string'],
                             'column' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 3, 'description' => 'Номер колонки с нуля'],
-                            'fields' => ['type' => 'array', 'items' => $fieldWithChildren],
+                            'fields' => ['type' => 'array', 'items' => $nested],
                         ],
                         'required' => ['name'],
                     ],
@@ -173,21 +176,12 @@ class ApplySettingsLayoutTool implements Tool
                     $this->auditLog->logAction('update', 'global_settings', $section->id, ['name' => $section->name, 'entity' => 'section']);
                 }
 
-                foreach ($sectionArgs['fields'] ?? [] as $fieldIndex => $fieldArgs) {
-                    $field = $this->upsertField($fieldArgs, $page->id, $section->id, null, $fieldIndex, $changes);
-
-                    foreach ($fieldArgs['children'] ?? [] as $childIndex => $childArgs) {
-                        $this->upsertField($childArgs, $page->id, $section->id, $field->id, $childIndex, $changes);
-                    }
-                }
+                $this->upsertFields($sectionArgs['fields'] ?? [], $page->id, $section->id, null, $changes);
             }
 
             return $page;
         });
 
-        // Структурные правки кэш $global не сбрасывают: invalidateGlobalFields()
-        // зовётся только из saveValues(). Без этого новое поле с дефолтом
-        // не появится на публичной странице до истечения часового TTL.
         $this->cache->invalidateGlobalFields();
 
         $built = $this->tree->build($page->id, false);
@@ -216,79 +210,62 @@ class ApplySettingsLayoutTool implements Tool
     private function validateTree(array $sections): array
     {
         $errors = [];
-        $seen = [];
-
-        foreach ($sections as $sectionArgs) {
-            foreach ($sectionArgs['fields'] ?? [] as $fieldArgs) {
-                foreach (array_merge([$fieldArgs], $fieldArgs['children'] ?? []) as $depth => $candidate) {
-                    $key = (string) ($candidate['key'] ?? '');
-                    $parentKey = $depth === 0 ? null : (string) ($fieldArgs['key'] ?? '');
-                    $seenKey = $parentKey ? $parentKey.'.'.$key : $key;
-
-                    // Ключ уникален по всему сайту, поэтому и в дереве он
-                    // считается по голому имени: два повторителя с детьми
-                    // 'url' — тот самый случай, ради которого правило и есть.
-                    if (isset($seen[$key])) {
-                        $errors['fields.'.$seenKey][] = 'Ключ «'.$key.'» уже встречается в этом дереве. Ключ уникален по всему сайту, включая вложенные поля повторителей: при записи значений ключи резолвятся плоской картой ключ → id, поэтому одинаковых имён не бывает даже у полей разных повторителей.';
-
-                        continue;
-                    }
-
-                    $seen[$key] = true;
-
-                    $parentId = $parentKey
-                        ? optional(GlobalField::where('key', $parentKey)->whereNull('parent_id')->first())->id
-                        : null;
-
-                    // Дубль ищется без оглядки на родителя — так же, как его
-                    // потом ищет SettingsKeyRules. Самим собой поле считается
-                    // только если совпал и родитель: иначе корневой 'url'
-                    // прикрыл бы собой попытку завести 'url' внутри
-                    // повторителя, а upsertField всё равно создал бы второе
-                    // поле с тем же ключом.
-                    $existing = GlobalField::where('key', $key)->first();
-                    $isSameField = $existing && (int) $existing->parent_id === (int) $parentId;
-
-                    foreach ($this->rules->validateKey($key, $isSameField ? $existing->id : null) as $messages) {
-                        foreach ($messages as $message) {
-                            $errors['fields.'.$seenKey][] = $message;
-                        }
-                    }
-
-                    $type = (string) ($candidate['type'] ?? '');
-
-                    foreach ($this->rules->validateType($type) as $messages) {
-                        foreach ($messages as $message) {
-                            $errors['fields.'.$seenKey][] = $message;
-                        }
-                    }
-
-                    // Значение по умолчанию у поля img/file — тот же id файла,
-                    // что и обычное значение, поэтому и карантин ai_pending на
-                    // нём тот же. Берём итоговый default: если ключа в дереве
-                    // нет, upsertField оставит старый, а type при этом мог
-                    // смениться на файловый — двухшаговый обход закрывается
-                    // только сверкой обоих итоговых значений.
-                    $default = array_key_exists('default_value', $candidate)
-                        ? $candidate['default_value']
-                        : ($isSameField ? $existing->default_value : null);
-
-                    foreach ($this->writer->validateDefault($type, $default) as $message) {
-                        $errors['fields.'.$seenKey][] = 'default_value: '.$message;
-                    }
-
-                    if ($depth > 0 && ($fieldArgs['type'] ?? '') !== 'array') {
-                        $errors['fields.'.$seenKey][] = 'Вложенные поля бывают только у поля типа array.';
-                    }
-
-                    if ($depth > 0 && ! empty($candidate['children'])) {
-                        $errors['fields.'.$seenKey][] = 'Повторитель внутри повторителя не поддерживается: значения такого поля не сохранятся и не отрендерятся.';
-                    }
-                }
+        $roots = [];
+        foreach ($sections as $section) {
+            foreach ($section['fields'] ?? [] as $field) {
+                $roots[] = $field;
             }
         }
+        $this->validateFields($roots, null, 'fields', $errors);
 
         return $errors;
+    }
+
+    private function validateFields(array $fields, ?GlobalField $parent, string $path, array &$errors): void
+    {
+        $seen = [];
+        foreach ($fields as $candidate) {
+            $key = (string) ($candidate['key'] ?? '');
+            $type = (string) ($candidate['type'] ?? '');
+            $fieldPath = $path.'.'.$key;
+            if (isset($seen[$key])) {
+                $errors[$fieldPath][] = "Ключ «{$key}» повторяется на одном уровне.";
+                continue;
+            }
+            $seen[$key] = true;
+
+            foreach ($this->rules->validateKey($key) + $this->rules->validateType($type) as $messages) {
+                foreach ($messages as $message) {
+                    $errors[$fieldPath][] = $message;
+                }
+            }
+
+            // У нового родителя ещё нет дочерних полей. Его null ID нельзя
+            // использовать в запросе, иначе найдётся одноимённое корневое поле.
+            $existing = $parent && ! $parent->exists ? null
+                : GlobalField::where('parent_id', $parent?->id)->where('key', $key)->first();
+            $default = array_key_exists('default_value', $candidate)
+                ? $candidate['default_value'] : $existing?->default_value;
+            foreach ($this->writer->validateDefault($type, $default) as $message) {
+                $errors[$fieldPath][] = 'default_value: '.$message;
+            }
+
+            if (! empty($candidate['children'])) {
+                if ($type !== 'array' || ! is_array($candidate['children'])) {
+                    $errors[$fieldPath][] = 'Вложенные поля задаются списком только у поля типа array.';
+                    continue;
+                }
+                $this->validateFields($candidate['children'], $existing ?? new GlobalField(), $fieldPath, $errors);
+            }
+        }
+    }
+
+    private function upsertFields(array $fields, int $pageId, int $sectionId, ?int $parentId, array &$changes): void
+    {
+        foreach ($fields as $order => $args) {
+            $field = $this->upsertField($args, $pageId, $sectionId, $parentId, $order, $changes);
+            $this->upsertFields($args['children'] ?? [], $pageId, $sectionId, $field->id, $changes);
+        }
     }
 
     /**

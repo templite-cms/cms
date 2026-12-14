@@ -9,6 +9,7 @@ use Templite\Cms\Models\TemplatePage;
 use Templite\Cms\Services\BladeSecurityValidator;
 use Templite\Cms\Services\BlockRenderer;
 use Templite\Cms\Services\CacheManager;
+use Templite\Cms\Services\CodeWriteLock;
 use Templite\Cms\Services\LibraryAssetBuilder;
 use Templite\Cms\Services\PageAssetCompiler;
 
@@ -44,6 +45,13 @@ class TemplateCodeController extends Controller
 
     /** @OA\Put(path="/templates/{id}/code", summary="Сохранить Blade/CSS/JS код шаблона", tags={"Template Code"}, security={{"bearerAuth":{}}}, @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")), @OA\RequestBody(required=true, @OA\JsonContent(@OA\Property(property="template", type="string"), @OA\Property(property="style", type="string"), @OA\Property(property="script", type="string"))), @OA\Response(response=200, description="Сохранено")) */
     public function update(Request $request, int $id): JsonResponse
+    {
+        return CodeWriteLock::for('template', $id)->get(fn () => $this->saveCode($request, $id))
+            ?: $this->error('Код уже сохраняется. Повторите попытку.', 409);
+    }
+
+    /** Вызывается под CodeWriteLock, в том числе после сверки версии при загрузке через MCP. */
+    public function saveCode(Request $request, int $id): JsonResponse
     {
         $template = TemplatePage::findOrFail($id);
         $data = $request->validate([
@@ -176,17 +184,8 @@ class TemplateCodeController extends Controller
             }
         }
 
-        // Style: inline или с диска
-        if ($inlineStyle !== null) {
-            try {
-                $compiler = new \ScssPhp\ScssPhp\Compiler();
-                $css = $compiler->compileString($inlineStyle)->getCss();
-            } catch (\Throwable $e) {
-                $css = "/* SCSS Error: " . addslashes($e->getMessage()) . " */";
-            }
-        } else {
-            $css = $this->blockRenderer->compileTemplateStyles($template) ?? '';
-        }
+        $styles = $this->blockRenderer->previewStyles($inlineStyle, $path);
+        $css = $styles['css'];
 
         // Script: inline или с диска
         if ($inlineScript !== null) {
@@ -223,7 +222,7 @@ class TemplateCodeController extends Controller
             'js' => $allJs,
         ]);
 
-        return $this->success(['html' => $html]);
+        return $this->success(['html' => $html, 'scss_error' => $styles['error'] ?? $componentAssets['scss_error']]);
     }
 
     private function mockValue(object $field): string

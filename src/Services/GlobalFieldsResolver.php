@@ -2,8 +2,8 @@
 
 namespace Templite\Cms\Services;
 
+use Illuminate\Support\Collection;
 use Templite\Cms\Models\GlobalField;
-use Templite\Cms\Models\GlobalFieldValue;
 use Templite\Cms\Support\FieldValueCaster;
 
 /**
@@ -21,50 +21,99 @@ class GlobalFieldsResolver
      */
     public function resolve(): array
     {
-        $fields = GlobalField::with(['values', 'children.values'])
+        $fields = GlobalField::with([
+            'allChildren',
+            'values' => fn ($q) => $q->whereNull('parent_id')->orderBy('id'),
+            'values.allDescendants',
+        ])
             ->whereNull('parent_id')
             ->get();
 
         $result = [];
 
         foreach ($fields as $field) {
-            $result[$field->key] = $field->isRepeater()
-                ? $this->resolveRepeaterValues($field)
-                : FieldValueCaster::cast($field->getValue(), $field->type);
+            $result[$field->key] = $this->resolveField($field);
         }
 
         return $result;
     }
 
-    /**
-     * Резолв значений повторителя. Один уровень: вложенный повторитель
-     * здесь не разворачивается — его не умеет сохранять и сам saveValues().
-     *
-     * @return array<int,array<string,mixed>>
-     */
-    protected function resolveRepeaterValues(GlobalField $field): array
+    /** Те же значения для Blade и точечного чтения. Пагинация применяется к строкам повторителя. */
+    public function resolveField(GlobalField $field, int $offset = 0, ?int $limit = null): mixed
     {
-        $parentValues = GlobalFieldValue::where('global_field_id', $field->id)
-            ->whereNull('parent_id')
-            ->orderBy('order')
-            ->get();
+        $values = $field->relationLoaded('values') && $limit === null
+            ? $field->values
+            : $field->values()->whereNull('parent_id')->orderBy('id')
+                ->when($limit !== null, fn ($q) => $q->offset($offset)->limit($limit))
+                ->with('allDescendants')->get();
 
-        $items = [];
+        if (! $field->isRepeater()) {
+            $first = $values->first();
 
-        foreach ($parentValues as $parentValue) {
-            $item = [];
-            $childValues = GlobalFieldValue::where('parent_id', $parentValue->id)->get();
+            return FieldValueCaster::cast($first ? $first->value : $field->default_value, $field->type);
+        }
 
-            foreach ($childValues as $childValue) {
-                $childField = $field->children->firstWhere('id', $childValue->global_field_id);
-                if ($childField) {
-                    $item[$childField->key] = FieldValueCaster::cast($childValue->value, $childField->type);
+        return $this->rows($field, $values);
+    }
+
+    /** В старых записях ID мог принадлежать одноимённому полю другого массива. */
+    private ?Collection $legacyKeys = null;
+
+    private function rows(GlobalField $field, Collection $values): array
+    {
+        $children = $field->allChildren;
+        $byId = $children->keyBy('id');
+        $rows = [];
+
+        foreach ($values as $record) {
+            // До перехода на дерево вложенный список сохранялся одной JSON-строкой.
+            if ($record->value !== null && $record->allDescendants->isEmpty()) {
+                $legacy = json_decode($record->value, true);
+                if (is_array($legacy) && array_is_list($legacy)) {
+                    array_push($rows, ...$this->legacyRows($field, $legacy));
+                    continue;
                 }
             }
 
-            $items[] = $item;
+            $groups = $record->allDescendants->groupBy('global_field_id');
+            $fallback = [];
+            foreach ($groups as $id => $group) {
+                if (! $byId->has($id)) {
+                    $this->legacyKeys ??= GlobalField::pluck('key', 'id');
+                    $fallback[$this->legacyKeys->get($id)] = $group;
+                }
+            }
+
+            $row = [];
+            foreach ($children as $child) {
+                $items = $groups->get($child->id) ?? $fallback[$child->key] ?? collect();
+                $row[$child->key] = $child->isRepeater()
+                    ? $this->rows($child, $items)
+                    : FieldValueCaster::cast($items->first()?->value, $child->type);
+            }
+            $rows[] = $row;
         }
 
-        return $items;
+        return $rows;
+    }
+
+    private function legacyRows(GlobalField $field, array $items): array
+    {
+        $rows = [];
+        foreach ($items as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $row = [];
+            foreach ($field->allChildren as $child) {
+                $value = $item[$child->key] ?? $item[$child->id] ?? null;
+                $row[$child->key] = $child->isRepeater()
+                    ? $this->legacyRows($child, is_array($value) ? $value : [])
+                    : FieldValueCaster::cast($value, $child->type);
+            }
+            $rows[] = $row;
+        }
+
+        return $rows;
     }
 }

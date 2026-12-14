@@ -41,7 +41,7 @@ class GlobalField extends Model
      */
     public function allChildren(): HasMany
     {
-        return $this->hasMany(self::class, 'parent_id')->orderBy('order')->with('allChildren');
+        return $this->hasMany(self::class, 'parent_id')->orderBy('order')->orderBy('id')->with('allChildren');
     }
 
     public function fieldPage(): BelongsTo
@@ -69,6 +69,18 @@ class GlobalField extends Model
         return $this->type === 'array';
     }
 
+    public function rowCountError(int $count): ?string
+    {
+        $min = (int) ($this->data['minItems'] ?? 0);
+        $max = (int) ($this->data['maxItems'] ?? 0);
+
+        return match (true) {
+            $count < $min => "В поле «{$this->name}» должно быть не менее {$min} строк.",
+            $max > 0 && $count > $max => "В поле «{$this->name}» должно быть не более {$max} строк.",
+            default => null,
+        };
+    }
+
     /**
      * Является ли поле файловым (img, file).
      */
@@ -82,7 +94,7 @@ class GlobalField extends Model
      */
     public function getValue(): mixed
     {
-        $value = $this->values()->first();
+        $value = $this->values()->whereNull('parent_id')->first();
 
         return $value ? $value->value : $this->default_value;
     }

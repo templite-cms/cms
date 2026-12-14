@@ -14,6 +14,7 @@ class TemplatePageResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'slug' => $this->slug,
+            'description' => $this->description,
             'settings' => $this->settings,
             'screen' => $this->when($this->relationLoaded('screenshot'), fn() => new FileResource($this->screenshot)),
             'libraries' => $this->when(

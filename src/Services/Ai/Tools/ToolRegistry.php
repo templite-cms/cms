@@ -13,6 +13,7 @@ class ToolRegistry
     public function __construct(
         private readonly ToolCatalog $catalog,
         ListPagesTool $listPages,
+        ListPageTypesTool $listPageTypes,
         GetPageTool $getPage,
         GetPageBlockTool $getPageBlock,
         GetPageSeoTool $getPageSeo,
@@ -22,6 +23,8 @@ class ToolRegistry
         ReorderPageBlocksTool $reorderPageBlocks,
         SetPageBlockStatusTool $setPageBlockStatus,
         UpdateBlockTool $updateBlock,
+        GetCodeFilesTool $getCodeFiles,
+        UploadCodeFilesTool $uploadCodeFiles,
         GetBlockCodeTool $getBlockCode,
         PreviewBlockTool $previewBlock,
         CreateBlockTypeTool $createBlockType,
@@ -49,6 +52,7 @@ class ToolRegistry
         AttachActionTool $attachAction,
         SetActionParamsTool $setActionParams,
         SetBlockCacheTool $setBlockCache,
+        ValidateActionCodeTool $validateActionCode,
         TestActionTool $testAction,
         CreateTemplateTool $createTemplate,
         GetTemplateCodeTool $getTemplateCode,
@@ -67,6 +71,7 @@ class ToolRegistry
         GetMediaGuideTool $getMediaGuide,
         GetAssetsGuideTool $getAssetsGuide,
         ListGlobalFieldsTool $listGlobalFields,
+        GetGlobalValueTool $getGlobalValue,
         GetSettingsGuideTool $getSettingsGuide,
         ApplySettingsLayoutTool $applySettingsLayout,
         UpdateSettingsFieldTool $updateSettingsField,
@@ -79,22 +84,22 @@ class ToolRegistry
         ApplyPresetToBlockTool $applyPresetToBlock,
     ) {
         foreach ([
-            $listPages, $getPage, $getPageBlock, $getPageSeo, $listBlockTypes, $createPage, $addBlock, $reorderPageBlocks, $setPageBlockStatus, $updateBlock,
-            $getBlockCode, $previewBlock, $createBlockType, $addBlockField,
+            $listPages, $listPageTypes, $getPage, $getPageBlock, $getPageSeo, $listBlockTypes, $createPage, $addBlock, $reorderPageBlocks, $setPageBlockStatus, $updateBlock,
+            $getCodeFiles, $uploadCodeFiles, $getBlockCode, $previewBlock, $createBlockType, $addBlockField,
             $updateBlockField, $updateBlockCode, $restoreBlockCodeVersion,
             $listMedia, $listMediaFolders, $uploadMediaFromUrl,
             $createMediaFolder, $updateMediaFile, $generateImage,
             $searchCdnLibraries, $addCdnLibrary,
             $listLibraries, $listTemplates, $attachLibrary,
             $getActionGuide, $listActions, $getActionCode,
-            $createAction, $updateAction, $updateActionCode, $attachAction, $setActionParams, $setBlockCache, $testAction,
+            $createAction, $updateAction, $updateActionCode, $attachAction, $setActionParams, $setBlockCache, $validateActionCode, $testAction,
             $createTemplate, $getTemplateCode, $updateTemplateCode, $previewTemplate,
             $addTemplateField, $updatePage,
             $listComponents, $getComponentCode, $createComponent,
             $updateComponentCode, $previewComponent,
             $getBlockGuide, $getTemplateGuide, $getComponentGuide,
             $getMediaGuide, $getAssetsGuide,
-            $listGlobalFields, $getSettingsGuide, $applySettingsLayout, $updateSettingsField,
+            $listGlobalFields, $getGlobalValue, $getSettingsGuide, $applySettingsLayout, $updateSettingsField,
             $deleteSettingsNode, $setGlobalValues,
             $listBlockPresets, $getBlockPreset, $createBlockPreset, $updateBlockPreset,
             $applyPresetToBlock,
@@ -151,6 +156,10 @@ class ToolRegistry
             return false;
         }
 
+        if ($name === 'upload_code_files' && $scope && !$scope->allows('read', false)) {
+            return false;
+        }
+
         return $scope === null
             || $scope->allows($this->catalog->ability($name), $this->catalog->inContent($name));
     }
@@ -200,12 +209,29 @@ class ToolRegistry
 
         $limit = \Templite\Cms\Services\Ai\Runs\RunSettings::toolResultLimit();
         $length = mb_strlen($json);
-        if (!$this->isUnbounded($name) && $length > $limit) {
+        if ($length > $limit && !$this->isUnbounded($name, $result)) {
+            $offset = $result['pagination']['offset'] ?? 0;
+            $blockId = $result['block_id'] ?? null;
             $result = [
                 'error' => 'result_too_large', 'truncated' => true, 'tool' => $name,
                 'original_chars' => $length, 'limit' => $limit,
-                'hint' => 'Для get_page используй with_data=false, offset/limit или with_blocks=false. Полные данные: get_page_block для блока, get_page_seo для SEO.',
-            ];
+            ] + match ($name) {
+                'list_pages', 'list_page_types' => [
+                    'hint' => "Повтори {$name} с offset={$offset} и limit=1. Продолжай с offset=pagination.next_offset.",
+                    'retry' => ['offset' => $offset, 'limit' => 1],
+                ],
+                'list_block_types' => [
+                    'hint' => 'Повтори list_block_types с limit=1, with_fields=false и with_categories=false. Для полной схемы укажи block_id, with_fields=true и with_categories=false.',
+                    'retry' => $blockId
+                        ? ['block_id' => $blockId, 'with_fields' => isset($result['block_types'][0]['fields']), 'with_categories' => false]
+                        : ['offset' => $offset, 'limit' => 1, 'with_fields' => false, 'with_categories' => false],
+                ],
+                'get_page' => ['hint' => 'Для get_page используй with_data=false, offset/limit или with_blocks=false. Для всех свойств страницы передай with_blocks=false и with_template_data=true. Для блока и SEO доступны get_page_block и get_page_seo.'],
+                'get_global_value' => ['hint' => 'Для повторителя сохрани key и offset, уменьши limit до 1.'],
+                'list_global_fields' => ['hint' => 'Повтори list_global_fields с with_values=false или укажи вкладку в page.'],
+                'list_media' => ['hint' => 'Уменьши limit в list_media или уточни search, folder_id и type.'],
+                default => ['hint' => "Проверь схему {$name} и сузь выборку. Лимит ответа задаёт cms.ai.tool_result_limit."],
+            };
             $json = (string) json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         }
         return ['ok' => !isset($result['error']), 'text' => $json];
@@ -217,8 +243,28 @@ class ToolRegistry
      * update_*_code молча потеряет хвост файла. Справка без хвоста — это
      * неполные правила, по которым валидатор потом отклонит правку.
      */
-    private function isUnbounded(string $name): bool
+    private function isUnbounded(string $name, array $result): bool
     {
+        // Явное чтение одной сущности без сопутствующих списков.
+        // Только метаданные максимум трёх файлов, без их содержимого.
+        if ($name === 'get_code_files') {
+            return isset($result['files']) && count($result['files']) <= 3;
+        }
+        // Прокси нужен полный ответ с хешами, чтобы обновить версии после записи.
+        if ($name === 'upload_code_files') {
+            return ($result['status'] ?? null) === 'saved';
+        }
+        if ($name === 'get_page') {
+            return ($result['blocks'] ?? null) === [] && ($result['pagination'] ?? null) === null
+                && array_key_exists('template_data', $result['page'] ?? []);
+        }
+        if ($name === 'list_block_types') {
+            return isset($result['block_id'], $result['block_types'][0]['fields']) && !isset($result['categories']);
+        }
+        if ($name === 'get_global_value') {
+            return array_key_exists('value', $result) && ($result['pagination']['limit'] ?? 1) === 1;
+        }
+
         return in_array($name, ['get_page_block', 'get_page_seo'], true) || str_starts_with($name, 'get_')
             && (str_ends_with($name, '_code') || str_ends_with($name, '_guide'));
     }

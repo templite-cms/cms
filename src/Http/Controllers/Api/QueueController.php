@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use OpenApi\Annotations as OA;
 use Templite\Cms\Models\Queue;
+use Templite\Cms\Models\ScheduledTask;
 
 class QueueController extends Controller
 {
@@ -463,6 +464,10 @@ class QueueController extends Controller
 
         if ($queue->name === 'default') {
             return $this->error('Нельзя удалить очередь default', 400);
+        }
+
+        if (ScheduledTask::where('queue_id', $id)->exists()) {
+            return $this->error('Очередь используется в расписании. Сначала измените или удалите связанные задачи.', 409);
         }
 
         $pendingCount = DB::table('jobs')->where('queue', $queue->name)->count();

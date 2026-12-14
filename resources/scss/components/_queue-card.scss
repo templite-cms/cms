@@ -22,6 +22,8 @@
 
 .queue-card__header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 1.25rem;
@@ -40,6 +42,7 @@
 
 .queue-card__controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
@@ -300,6 +303,8 @@
 
 .queue-card__failed-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 0.75rem;
@@ -318,11 +323,14 @@
 
 .queue-card__failed-actions {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 0.5rem;
 }
 
 .queue-card__filter-select {
+  max-width: 100%;
   font-size: $font-size-sm;
   line-height: $line-height-sm;
   border: 1px solid $neutral-300;
@@ -659,34 +667,10 @@
 // Drawer form
 // -----------------------------------------------------------------------------
 
-.queue-card__drawer-form {
-  display: flex;
-  flex-direction: column;
+.queue-card__limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
-  padding: 1rem;
-}
-
-.queue-card__drawer-checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  cursor: pointer;
-}
-
-.queue-card__drawer-checkbox {
-  border-radius: $radius-sm;
-  border: 1px solid $neutral-300;
-  color: $primary-600;
-}
-
-.queue-card__drawer-checkbox-text {
-  font-size: $font-size-sm;
-  line-height: $line-height-sm;
-  color: $neutral-700;
-
-  .dark & {
-    color: $neutral-300;
-  }
 }
 
 .queue-card__drawer-hint {
@@ -697,31 +681,5 @@
 
   .dark & {
     color: $warning-400;
-  }
-}
-
-.queue-card__drawer-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem;
-  border-top: 1px solid $neutral-200;
-
-  .dark & {
-    border-top-color: $neutral-700;
-  }
-}
-
-.queue-card__drawer-delete-btn {
-  font-size: $font-size-sm;
-  line-height: $line-height-sm;
-  color: $error-600;
-  background: none;
-  border: none;
-  cursor: pointer;
-  transition: color $transition-fast;
-
-  &:hover {
-    color: $error-700;
   }
 }

@@ -113,29 +113,8 @@ class BlockController extends Controller
         ], ['title' => $block->name]);
     }
 
-    /**
-     * Создание нового блока.
-     * Экран: Blocks/Edit (пустая форма)
-     */
-    public function create()
+    public function create(): \Illuminate\Http\RedirectResponse
     {
-        return CmsResponse::page('packages/templite/cms/resources/js/entries/blocks-edit.js', [
-            'block' => null,
-            'blockTypes' => BlockType::orderBy('name')->get(['id', 'name', 'slug']),
-            'globalFieldDefinitions' => GlobalField::orderBy('order')
-                ->get(['id', 'key', 'name', 'type', 'parent_id']),
-            'pageAttributeDefinitions' => PageTypeAttribute::with('pageType:id,name')
-                ->orderBy('order')
-                ->get(['id', 'page_type_id', 'key', 'name', 'type'])
-                ->map(fn ($attr) => [
-                    'key' => $attr->key,
-                    'name' => $attr->name,
-                    'type' => $attr->type,
-                    'page_type_name' => $attr->pageType->name ?? 'Без типа',
-                ]),
-            'componentDefinitions' => Component::orderBy('name')
-                ->get(['id', 'name', 'slug', 'params', 'description', 'source']),
-            'bladeComponentReference' => $this->componentRegistry->getBladeComponentReference(),
-        ], ['title' => 'Новый блок']);
+        return redirect()->route('cms.blocks.index', ['create' => 1]);
     }
 }

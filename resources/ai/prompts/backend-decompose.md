@@ -22,7 +22,7 @@
 5. **Блоки** — по сценарию block-builder:
    `create_block_type` → `add_block_field` (дочерние поля повторителя — с `parent_id`) → `preview_block` → `update_block_code` → `create_block_preset` (`type: "local"`, `is_default: true`, реальный контент).
 6. **Actions** — любая серверная логика (формы, внешние API, выборка данных):
-   `get_action_guide` → `list_actions` → `create_action` → `test_action` → `attach_action`. Blade блока только выводит `$fields`, `$global` и `$actions`.
+   `get_action_guide` → `list_actions` → `validate_action_code` → `create_action` → `attach_action`. Blade блока только выводит `$fields`, `$global` и `$actions`.
 7. **Страницы** — `create_page` → `update_page { page_id, template_id }` → `add_block_to_page` с реальными данными.
    Экземплярам блоков с action — `set_block_cache { page_block_id, enabled: false }`.
 8. **Картинки** — `upload_media_from_url` → id файла кладётся в поля `img`/`file` и в `set_global_values` (подробно — `get_media_guide`).

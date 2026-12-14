@@ -11,6 +11,7 @@ use Templite\Cms\Http\Resources\BlockFieldResource;
 use Templite\Cms\Models\Block;
 use Templite\Cms\Models\BlockField;
 use Templite\Cms\Services\FieldableService;
+use Templite\Cms\Services\FieldDuplicator;
 
 class BlockFieldController extends Controller
 {
@@ -103,6 +104,15 @@ class BlockFieldController extends Controller
         return $this->success(
             new BlockFieldResource($field->fresh(['children', 'children.children']))
         );
+    }
+
+    public function duplicate(int $id, FieldDuplicator $duplicator): JsonResponse
+    {
+        $field = BlockField::whereNull('parent_id')->findOrFail($id);
+        $created = $duplicator->duplicate($field);
+        $this->logAction('create', 'block_field', $created->first()->id, ['source_id' => $id] + $this->ownerLogData($field));
+
+        return $this->success(BlockFieldResource::collection($created), 'Поле скопировано.', 201);
     }
 
     /**

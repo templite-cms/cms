@@ -4,6 +4,7 @@ namespace Templite\Cms\Http\Controllers\Api;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Templite\Cms\Http\Resources\PageTypeAttributeResource;
 use Templite\Cms\Models\PageType;
 use Templite\Cms\Models\PageTypeAttribute;
@@ -23,14 +24,14 @@ class PageTypeAttributeController extends Controller
         $type = PageType::findOrFail($id);
         $data = $request->validate([
             'name' => 'required|string|max:255',
-            'key' => 'required|string|max:255',
+            'key' => ['required', 'string', 'max:255', Rule::unique('page_type_attributes')->where('page_type_id', $type->id)],
             'type' => 'required|string|in:string,number,select,multi_select,boolean,date',
             'options' => 'nullable|array',
             'filterable' => 'boolean',
             'sortable' => 'boolean',
             'required' => 'boolean',
             'order' => 'integer',
-        ]);
+        ], ['key.unique' => 'У этого типа страницы уже есть атрибут с таким ключом.']);
         $data['page_type_id'] = $type->id;
         $attr = PageTypeAttribute::create($data);
         $this->logAction('create', 'page_type_attribute', $attr->id, ['name' => $attr->name, 'key' => $attr->key]);
@@ -43,14 +44,14 @@ class PageTypeAttributeController extends Controller
         $attr = PageTypeAttribute::findOrFail($id);
         $data = $request->validate([
             'name' => 'sometimes|string|max:255',
-            'key' => 'sometimes|string|max:255',
+            'key' => ['sometimes', 'string', 'max:255', Rule::unique('page_type_attributes')->where('page_type_id', $attr->page_type_id)->ignore($attr->id)],
             'type' => 'sometimes|string|in:string,number,select,multi_select,boolean,date',
             'options' => 'nullable|array',
             'filterable' => 'boolean',
             'sortable' => 'boolean',
             'required' => 'boolean',
             'order' => 'integer',
-        ]);
+        ], ['key.unique' => 'У этого типа страницы уже есть атрибут с таким ключом.']);
         $attr->update($data);
         $this->logAction('update', 'page_type_attribute', $attr->id, ['name' => $attr->name]);
         return $this->success(new PageTypeAttributeResource($attr->fresh()));

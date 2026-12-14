@@ -13,6 +13,7 @@ class BlockTypeResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'slug' => $this->slug,
+            'icon' => $this->icon,
             'description' => $this->description,
             'type' => $this->type,
             'order' => $this->order,

@@ -200,7 +200,9 @@ class FileManagerController extends Controller
             return $this->error('Этот тип файла нельзя редактировать.', 403);
         }
 
-        File::put($absolutePath, $request->input('content'));
+        if (File::put($absolutePath, $request->input('content')) !== strlen($request->input('content'))) {
+            return $this->error('Не удалось записать файл целиком.', 500);
+        }
 
         $this->logAction('update', 'file', null, ['path' => $relativePath]);
 

@@ -37,12 +37,19 @@ class TestActionTool implements Tool
                 'page_id' => ['type' => 'integer', 'description' => 'Страница, в контексте которой выполнять. По умолчанию первая'],
             ],
             'required' => ['action_id'],
+            'additionalProperties' => false,
         ];
     }
 
     public function execute(array $args, ?EditorContext $ctx): array
     {
-        $actionId = (int) ($args['action_id'] ?? 0);
+        if (array_diff(array_keys($args), ['action_id', 'page_id', 'params'])) {
+            return ['error' => 'validation_failed', 'hint' => 'test_action запускает сохранённый код. Для черновика используй validate_action_code с полем code.'];
+        }
+        validator($args, [
+            'action_id' => 'required|integer|min:1', 'page_id' => 'sometimes|integer|min:1', 'params' => 'sometimes|array',
+        ])->validate();
+        $actionId = (int) $args['action_id'];
         $action = Action::find($actionId);
 
         if (!$action) {

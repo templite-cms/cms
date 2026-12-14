@@ -8,6 +8,8 @@ use Templite\Cms\Services\Ai\EditorContext;
 
 class CreatePageTool implements Tool
 {
+    use WritesPageProperties;
+
     public function name(): string
     {
         return 'create_page';
@@ -18,8 +20,7 @@ class CreatePageTool implements Tool
         return [
             'type' => 'object',
             'properties' => [
-                'title' => ['type' => 'string'],
-                'alias' => ['type' => 'string', 'description' => 'ЧПУ-сегмент (латиница)'],
+                ...$this->pageProperties(),
                 'parent_id' => ['type' => 'integer'],
             ],
             'required' => ['title', 'alias'],
@@ -28,15 +29,18 @@ class CreatePageTool implements Tool
 
     public function execute(array $args, ?EditorContext $ctx): array
     {
-        $request = Request::create('/api/cms/pages', 'POST', [
-            'title' => $args['title'] ?? '',
-            'alias' => $args['alias'] ?? '',
-            'parent_id' => $args['parent_id'] ?? null,
-            'status' => 1,
-        ]);
-        $request->setUserResolver(fn () => auth()->user());
+        if ($denied = $this->denyWithoutPermission('pages.create')) {
+            return $denied;
+        }
+        $metadata = $this->importMetadata($args);
+        if ($metadata && ($denied = $this->denyWithoutPermission('settings.edit'))) {
+            return $denied;
+        }
+        $payload = $this->pagePayload($args) + ['parent_id' => $args['parent_id'] ?? null, 'status' => 1];
+        $request = Request::create('/api/cms/pages', 'POST', $payload);
+        $request->setUserResolver(fn () => $this->currentManager());
 
-        $response = app(PageController::class)->store($request);
+        $response = app(PageController::class)->store($request, $metadata);
         $payload = $response->getData(true);
 
         if (($payload['success'] ?? false) !== true) {

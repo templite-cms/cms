@@ -3,6 +3,7 @@
 namespace Templite\Cms\Services\Ai\Tools;
 
 use Illuminate\Support\Facades\Validator;
+use Templite\Cms\Jobs\ProcessImage;
 use Templite\Cms\Models\CmsConfig;
 use Templite\Cms\Models\FileFolder;
 use Templite\Cms\Services\Ai\EditorContext;
@@ -87,6 +88,11 @@ class UploadMediaFromUrlTool implements Tool
 
         if (! empty($args['name'])) {
             $file->update(['name' => $args['name']]);
+        }
+
+        // Загрузка по URL не проходит через middleware OptimizeImages медиатеки.
+        if ($file->isImage()) {
+            ProcessImage::dispatch($file->id)->afterCommit();
         }
 
         return [

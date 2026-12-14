@@ -7,6 +7,7 @@ use Templite\Cms\Models\{Block, BlockType, TemplatePage, Component, Action, Libr
     BlockPreset, Page, PageType, GlobalFieldPage, CmsConfig,
     FileFolder, File};
 use Illuminate\Support\Facades\{Auth, DB};
+use Illuminate\Validation\ValidationException;
 use ZipArchive;
 
 /**
@@ -89,18 +90,32 @@ class ImportService
      * @param string $zipPath Путь к ZIP-файлу
      * @return array{manifest: array, entities: array, conflicts: array}
      */
+    private function readManifest(ZipArchive $zip): array
+    {
+        $manifest = json_decode($zip->getFromName('manifest.json') ?: '', true);
+        if (!is_array($manifest) || !is_array($manifest['entity_summary'] ?? null)) {
+            throw ValidationException::withMessages([
+                'file' => 'Выберите архив экспорта Templite с корректным manifest.json.',
+            ]);
+        }
+
+        return $manifest;
+    }
+
     public function upload(string $zipPath): array
     {
         $zip = new ZipArchive();
         if ($zip->open($zipPath) !== true) {
-            throw new \RuntimeException("Не удалось открыть ZIP-архив: {$zipPath}");
+            throw ValidationException::withMessages(['file' => 'Не удалось прочитать ZIP-архив.']);
         }
 
-        $manifest = json_decode($zip->getFromName('manifest.json'), true);
-        $entitiesData = $this->parseZip($zip);
-        $conflicts = $this->conflictDetector->detect($manifest, $entitiesData);
-
-        $zip->close();
+        try {
+            $manifest = $this->readManifest($zip);
+            $entitiesData = $this->parseZip($zip);
+            $conflicts = $this->conflictDetector->detect($manifest, $entitiesData);
+        } finally {
+            $zip->close();
+        }
 
         return [
             'manifest' => $manifest,
@@ -125,7 +140,7 @@ class ImportService
             throw new \RuntimeException("Не удалось открыть ZIP-архив: {$zipPath}");
         }
 
-        $manifest = json_decode($zip->getFromName('manifest.json'), true);
+        $manifest = $this->readManifest($zip);
         $entitiesData = $this->parseZip($zip);
 
         // Распаковать медиа-файлы в storage

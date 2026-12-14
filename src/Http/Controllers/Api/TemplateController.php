@@ -20,6 +20,7 @@ class TemplateController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
+            'description' => 'nullable|string|max:16000',
             'name' => 'required|string|max:255', 'slug' => 'required|string|max:255|unique:template_pages',
             'settings' => 'nullable|array', 'screen' => 'nullable|integer|exists:files,id',
         ]);
@@ -52,6 +53,7 @@ class TemplateController extends Controller
     {
         $template = TemplatePage::findOrFail($id);
         $data = $request->validate([
+            'description' => 'nullable|string|max:16000',
             'name' => 'sometimes|string|max:255', 'slug' => 'sometimes|string|max:255|unique:template_pages,slug,' . $id,
             'settings' => 'nullable|array', 'screen' => 'nullable|integer|exists:files,id',
             'library_ids' => 'nullable|array',

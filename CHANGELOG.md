@@ -1,5 +1,37 @@
 # Changelog
 
+## [3.1.1] - 2026-12-14
+
+### Compatibility
+
+- Added Laravel 13 support with PHP 8.3+ and Google2FA Laravel 3. Existing Laravel 11 and 12 projects retain their Composer constraints.
+- Direct actions keep their per-action CSRF settings. Block forms and the admin login use framework protection.
+- Explicit application routes, including Laravel's `/up` health check, take precedence over CMS pages.
+
+### Added
+
+- Schedule actions on managed queues. Workers pick up changes to active queues and their priorities between jobs.
+- Duplicate nested fields, add template descriptions and choose block type icons.
+- MCP tools for reading and uploading code files, validating action drafts, listing page types and reading individual global settings. Local file transfers require a compatible MCP proxy.
+
+### Fixed
+
+- Improved handling of nested settings, page attribute values, draft previews and large MCP results.
+
+### Upgrade
+
+Back up the database before upgrading. This release adds two migrations for template descriptions, block type icons and scheduled actions.
+
+```sh
+composer update templite/cms --with-all-dependencies --no-dev
+php artisan cms:update
+php artisan migrate:status
+php artisan route:clear
+php artisan queue:restart
+```
+
+For managed queues, run `php artisan queue:work --name=templite`. Existing workers with explicit queue names keep using those queues.
+
 ## [3.1.0] - 2026-11-09
 
 ### Added

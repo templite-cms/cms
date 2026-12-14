@@ -3,6 +3,7 @@
 namespace Templite\Cms\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Cache;
 
 class ScheduledTask extends Model
@@ -12,6 +13,9 @@ class ScheduledTask extends Model
     protected $fillable = [
         'command',
         'arguments',
+        'action_id',
+        'queue_id',
+        'action_params',
         'expression',
         'description',
         'is_system',
@@ -20,10 +24,29 @@ class ScheduledTask extends Model
     ];
 
     protected $casts = [
+        'action_id' => 'integer',
+        'queue_id' => 'integer',
+        'action_params' => 'array',
         'is_system' => 'boolean',
         'is_active' => 'boolean',
         'without_overlapping' => 'boolean',
     ];
+
+    public function action(): BelongsTo
+    {
+        return $this->belongsTo(Action::class);
+    }
+
+    public function queue(): BelongsTo
+    {
+        return $this->belongsTo(Queue::class);
+    }
+
+    // У одного Action может быть несколько независимых расписаний.
+    public function runKey(): string
+    {
+        return $this->action_id ? 'action:'.$this->id : $this->command;
+    }
 
     public function scopeActive($query)
     {

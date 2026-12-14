@@ -22,6 +22,8 @@
 
 .schedule-card__header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 1.25rem;
@@ -96,6 +98,8 @@
 
 .schedule-card__section-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 0.75rem;
@@ -219,6 +223,8 @@
 // -----------------------------------------------------------------------------
 
 .schedule-card__command {
+  color: inherit;
+  text-align: left;
   font-size: $font-size-xs;
   line-height: $line-height-xs;
   background-color: $neutral-100;
@@ -235,6 +241,36 @@
   font-size: $font-size-xs;
   line-height: $line-height-xs;
   font-family: $font-mono;
+}
+
+.schedule-card__queue {
+  margin-top: 0.25rem;
+  color: $neutral-500;
+  font-size: $font-size-xs;
+  white-space: nowrap;
+
+  .dark & {
+    color: $neutral-400;
+  }
+}
+
+.schedule-card__params {
+  padding: 0.75rem;
+  border: 1px solid $neutral-200;
+  border-radius: $radius-lg;
+
+  .dark & {
+    border-color: $neutral-700;
+  }
+
+  summary {
+    display: list-item;
+    cursor: pointer;
+  }
+
+  > label {
+    margin-top: 0.75rem;
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -340,6 +376,7 @@
 // -----------------------------------------------------------------------------
 
 .schedule-card__filter-select {
+  max-width: 100%;
   font-size: $font-size-sm;
   line-height: $line-height-sm;
   border: 1px solid $neutral-300;
@@ -513,56 +550,6 @@
   .dark & {
     background-color: $neutral-800;
     color: $neutral-300;
-  }
-}
-
-// -----------------------------------------------------------------------------
-// Drawer form
-// -----------------------------------------------------------------------------
-
-.schedule-card__drawer-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  padding: 1rem;
-}
-
-.schedule-card__checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  cursor: pointer;
-}
-
-.schedule-card__checkbox {
-  border-radius: $radius-sm;
-  border: 1px solid $neutral-300;
-  color: $primary-600;
-}
-
-.schedule-card__checkbox-text {
-  font-size: $font-size-sm;
-  line-height: $line-height-sm;
-  color: $neutral-700;
-
-  .dark & {
-    color: $neutral-300;
-  }
-}
-
-// -----------------------------------------------------------------------------
-// Drawer footer
-// -----------------------------------------------------------------------------
-
-.schedule-card__drawer-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem;
-  border-top: 1px solid $neutral-200;
-
-  .dark & {
-    border-top-color: $neutral-700;
   }
 }
 

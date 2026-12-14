@@ -7,6 +7,8 @@ use Templite\Cms\Services\Ai\EditorContext;
 
 class ListPagesTool implements Tool
 {
+    use ChecksManagerPermission, PaginatesResults;
+
     public function name(): string
     {
         return 'list_pages';
@@ -14,21 +16,24 @@ class ListPagesTool implements Tool
 
     public function definition(): array
     {
-        return [
-            'type' => 'object',
-            'properties' => new \stdClass(),
-        ];
+        return ['type' => 'object', 'properties' => $this->paginationSchema()];
     }
 
     public function execute(array $args, ?EditorContext $ctx): array
     {
-        $pages = Page::query()->orderBy('id')->limit(200)->get(['id', 'title', 'alias', 'url', 'status']);
+        if ($denied = $this->denyWithoutPermission('pages.view')) {
+            return $denied;
+        }
 
-        return ['pages' => $pages->map(fn (Page $p) => [
-            'id' => $p->id,
-            'title' => $p->title,
-            'url' => $p->url,
-            'status' => $p->status,
-        ])->all()];
+        $input = validator($args, $this->paginationRules())->validate();
+        $offset = (int) ($input['offset'] ?? 0);
+        $limit = (int) ($input['limit'] ?? 20);
+        $total = Page::count();
+        $pages = Page::orderBy('id')->offset($offset)->limit($limit)->get(['id', 'title', 'url', 'status']);
+
+        return [
+            'pages' => $pages->toArray(),
+            'pagination' => $this->pagination($total, $offset, $limit, $pages->count()),
+        ];
     }
 }

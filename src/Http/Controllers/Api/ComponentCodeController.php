@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Templite\Cms\Models\Component;
 use Templite\Cms\Services\BladeSecurityValidator;
+use Templite\Cms\Services\CodeWriteLock;
 use Templite\Cms\Services\PageAssetCompiler;
 
 class ComponentCodeController extends Controller
@@ -52,6 +53,13 @@ class ComponentCodeController extends Controller
 
     /** @OA\Put(path="/components/{id}/code", summary="Сохранить код компонента", tags={"Component Code"}, security={{"bearerAuth":{}}}, @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")), @OA\RequestBody(required=true, @OA\JsonContent(@OA\Property(property="template", type="string"), @OA\Property(property="style", type="string"), @OA\Property(property="script", type="string"))), @OA\Response(response=200, description="Сохранено")) */
     public function update(Request $request, int $id): JsonResponse
+    {
+        return CodeWriteLock::for('component', $id)->get(fn () => $this->saveCode($request, $id))
+            ?: $this->error('Код уже сохраняется. Повторите попытку.', 409);
+    }
+
+    /** Вызывается под CodeWriteLock, в том числе после сверки версии при загрузке через MCP. */
+    public function saveCode(Request $request, int $id): JsonResponse
     {
         $component = Component::findOrFail($id);
         $data = $request->validate([

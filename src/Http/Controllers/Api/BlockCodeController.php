@@ -10,6 +10,7 @@ use Templite\Cms\Services\BladeSecurityValidator;
 use Templite\Cms\Services\BlockCodeLinter;
 use Templite\Cms\Services\BlockCodeVersionService;
 use Templite\Cms\Services\BlockRenderer;
+use Templite\Cms\Services\CodeWriteLock;
 use Templite\Cms\Services\ScssTokenFallback;
 
 class BlockCodeController extends Controller
@@ -48,6 +49,13 @@ class BlockCodeController extends Controller
 
     /** @OA\Put(path="/blocks/{id}/code", summary="Сохранить код блока", tags={"Block Code"}, security={{"bearerAuth":{}}}, @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")), @OA\RequestBody(required=true, @OA\JsonContent(@OA\Property(property="template", type="string"), @OA\Property(property="style", type="string"), @OA\Property(property="script", type="string"))), @OA\Response(response=200, description="Сохранено")) */
     public function update(Request $request, int $id): JsonResponse
+    {
+        return CodeWriteLock::for('block', $id)->get(fn () => $this->saveCode($request, $id))
+            ?: $this->error('Код уже сохраняется. Повторите попытку.', 409);
+    }
+
+    /** Вызывается под CodeWriteLock, в том числе после сверки версии при загрузке через MCP. */
+    public function saveCode(Request $request, int $id): JsonResponse
     {
         $block = Block::findOrFail($id);
         $data = $request->validate([

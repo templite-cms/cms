@@ -31,7 +31,7 @@ class GetBlockCodeTool implements Tool
     public function execute(array $args, ?EditorContext $ctx): array
     {
         $blockId = (int) ($args['block_id'] ?? 0);
-        $block = Block::with('fields:id,fieldable_type,fieldable_id,name,key,type,parent_id')->find($blockId);
+        $block = Block::with(['fields', 'libraries:id,slug'])->find($blockId);
 
         if (! $block) {
             return ['error' => 'block_not_found'];
@@ -43,16 +43,21 @@ class GetBlockCodeTool implements Tool
 
         return [
             'block' => ['id' => $block->id, 'slug' => $block->slug, 'name' => $block->name],
-            'fields' => $block->fields->map(fn ($f) => [
-                'name' => $f->name,
-                'key' => $f->key,
-                'type' => $f->type,
-                'parent_id' => $f->parent_id,
-            ])->all(),
+            ...self::schema($block),
             'template' => $code['template'] ?? '',
             'style' => $code['style'] ?? '',
             'script' => $code['script'] ?? '',
             'live' => (bool) $live,
+        ];
+    }
+
+    public static function schema(Block $block): array
+    {
+        return [
+            'fields' => $block->fields->map(fn ($field) => $field->only([
+                'id', 'name', 'key', 'type', 'parent_id', 'order', 'hint', 'data',
+            ]))->all(),
+            'libraries' => $block->libraries->map(fn ($library) => $library->only(['id', 'slug']))->all(),
         ];
     }
 }

@@ -33,7 +33,7 @@ class GetComponentGuideTool extends GuideTool
             'reuse_first' => 'Перед тем как верстать шапку, подвал, карточку или слайдер заново, посмотри list_components — возможно, нужный компонент уже есть. Код читается через get_component_code.',
             'editable' => 'Править можно только компоненты с editable=true (файлы в storage). Компоненты из пакета и app перекрывают storage по приоритету реестра — запись в них не подействует.',
             'blast_radius' => 'Правка компонента отражается везде, где он используется. Перед сохранением проверь рендер через preview_component.',
-            'workflow' => 'list_components → get_component_code → create_component или update_component_code → preview_component.',
+            'workflow' => 'Для правки существующего компонента вызови list_components → get_component_code → preview_component с черновиком → update_component_code. Новый компонент проверь после create_component.',
         ];
     }
 }

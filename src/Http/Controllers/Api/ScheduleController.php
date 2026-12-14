@@ -10,6 +10,9 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 use OpenApi\Annotations as OA;
+use Templite\Cms\Jobs\RunScheduledAction;
+use Templite\Cms\Models\Action;
+use Templite\Cms\Models\Queue;
 use Templite\Cms\Models\ScheduleHistory;
 use Templite\Cms\Models\ScheduledTask;
 
@@ -51,8 +54,15 @@ class ScheduleController extends Controller
      *                     @OA\Property(property="id", type="integer"),
      *                     @OA\Property(property="command", type="string"),
      *                     @OA\Property(property="arguments", type="string", nullable=true),
+     *                     @OA\Property(property="action_id", type="integer", nullable=true),
+     *                     @OA\Property(property="action_name", type="string", nullable=true),
+     *                     @OA\Property(property="action_slug", type="string", nullable=true),
+     *                     @OA\Property(property="queue_id", type="integer", nullable=true),
+     *                     @OA\Property(property="queue_name", type="string", nullable=true),
+     *                     @OA\Property(property="queue_active", type="boolean", nullable=true),
+     *                     @OA\Property(property="action_params", type="object", nullable=true),
      *                     @OA\Property(property="expression", type="string"),
-     *                     @OA\Property(property="description", type="string"),
+     *                     @OA\Property(property="description", type="string", nullable=true),
      *                     @OA\Property(property="frequency", type="string"),
      *                     @OA\Property(property="is_system", type="boolean"),
      *                     @OA\Property(property="is_active", type="boolean"),
@@ -68,7 +78,7 @@ class ScheduleController extends Controller
      */
     public function tasks(): JsonResponse
     {
-        $tasks = ScheduledTask::orderBy('is_system', 'desc')->orderBy('id')->get();
+        $tasks = ScheduledTask::with(['action:id,name,slug', 'queue:id,name,is_active'])->orderBy('is_system', 'desc')->orderBy('id')->get();
 
         $data = $tasks->map(function ($task) {
             $expression = $task->expression;
@@ -80,27 +90,35 @@ class ScheduleController extends Controller
                 $nextRun = null;
             }
 
-            $lastRun = ScheduleHistory::forCommand($task->command)
+            $key = $task->runKey();
+            $lastRun = ScheduleHistory::forCommand($key)
                 ->orderByDesc('ran_at')
                 ->first();
 
             return [
                 'id' => $task->id,
-                'command' => $task->command,
+                'command' => $key,
                 'arguments' => $task->arguments,
-                'description' => $task->description ?? $task->command,
+                'action_id' => $task->action_id,
+                'action_name' => $task->action?->name,
+                'action_slug' => $task->action?->slug,
+                'action_params' => $task->action_params,
+                'queue_id' => $task->queue_id,
+                'queue_name' => $task->queue?->name,
+                'queue_active' => $task->queue?->is_active,
+                'description' => $task->description,
                 'frequency' => self::FREQUENCY_MAP[$expression] ?? $expression,
                 'expression' => $expression,
                 'is_system' => $task->is_system,
                 'is_active' => $task->is_active,
                 'without_overlapping' => $task->without_overlapping,
-                'next_run' => $task->is_active ? $nextRun : null,
+                'next_run' => $task->is_active && (!$task->action_id || $task->queue?->is_active) ? $nextRun : null,
                 'last_run' => $lastRun ? [
                     'ran_at' => $lastRun->ran_at->toIso8601String(),
                     'status' => $lastRun->status,
                     'duration_ms' => $lastRun->duration_ms,
                 ] : null,
-                'is_running' => Cache::has("schedule:running:{$task->command}"),
+                'is_running' => Cache::has("schedule:running:{$key}"),
             ];
         });
 
@@ -144,6 +162,9 @@ class ScheduleController extends Controller
      *     tags={"CoreSettings / Schedule"},
      *     security={{"sanctumAuth":{}}},
      *     @OA\RequestBody(@OA\JsonContent(
+     *         @OA\Property(property="action_id", type="integer"),
+     *         @OA\Property(property="queue_id", type="integer"),
+     *         @OA\Property(property="action_params", type="object"),
      *         @OA\Property(property="command", type="string"),
      *         @OA\Property(property="arguments", type="string", nullable=true),
      *         @OA\Property(property="expression", type="string"),
@@ -157,31 +178,9 @@ class ScheduleController extends Controller
      */
     public function storeTask(Request $request): JsonResponse
     {
-        $validator = Validator::make($request->all(), [
-            'command' => 'required|string|max:255',
-            'arguments' => 'nullable|string|max:255',
-            'expression' => 'required|string|max:50',
-            'description' => 'nullable|string|max:255',
-            'without_overlapping' => 'boolean',
-            'is_active' => 'boolean',
-        ]);
-
-        if ($validator->fails()) {
-            return $this->error($validator->errors()->first(), 422);
-        }
-
-        $data = $validator->validated();
-
-        if (!array_key_exists($data['command'], Artisan::all())) {
-            return $this->error('Команда не зарегистрирована в системе', 422);
-        }
-
-        if (in_array($data['command'], self::COMMAND_BLACKLIST)) {
-            return $this->error('Эта команда запрещена для добавления в расписание', 422);
-        }
-
-        if (!CronExpression::isValidExpression($data['expression'])) {
-            return $this->error('Некорректное cron-выражение', 422);
+        $data = $this->taskData($request);
+        if ($data instanceof JsonResponse) {
+            return $data;
         }
 
         $data['is_system'] = false;
@@ -189,10 +188,12 @@ class ScheduleController extends Controller
         ScheduledTask::clearScheduleCache();
 
         $this->logAction('schedule.create', 'scheduled_task', $task->id, [
-            'command' => $task->command,
+            'command' => $task->runKey(),
+            'action_id' => $task->action_id,
+            'queue_id' => $task->queue_id,
         ]);
 
-        return $this->success($task, 'Задача создана');
+        return $this->success(['command' => $task->runKey()] + $task->toArray(), 'Задача создана');
     }
 
     /**
@@ -203,6 +204,9 @@ class ScheduleController extends Controller
      *     security={{"sanctumAuth":{}}},
      *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
      *     @OA\RequestBody(@OA\JsonContent(
+     *         @OA\Property(property="action_id", type="integer"),
+     *         @OA\Property(property="queue_id", type="integer"),
+     *         @OA\Property(property="action_params", type="object"),
      *         @OA\Property(property="command", type="string"),
      *         @OA\Property(property="arguments", type="string", nullable=true),
      *         @OA\Property(property="expression", type="string"),
@@ -221,50 +225,137 @@ class ScheduleController extends Controller
             return $this->error('Задача не найдена', 404);
         }
 
-        $rules = $task->is_system
-            ? [
-                'expression' => 'string|max:50',
-                'description' => 'nullable|string|max:255',
-                'is_active' => 'boolean',
-                'without_overlapping' => 'boolean',
-            ]
-            : [
-                'command' => 'string|max:255',
-                'arguments' => 'nullable|string|max:255',
-                'expression' => 'string|max:50',
-                'description' => 'nullable|string|max:255',
-                'without_overlapping' => 'boolean',
-                'is_active' => 'boolean',
-            ];
-
-        $validator = Validator::make($request->all(), $rules);
-        if ($validator->fails()) {
-            return $this->error($validator->errors()->first(), 422);
-        }
-
-        $data = $validator->validated();
-
-        if (!$task->is_system && isset($data['command'])) {
-            if (!array_key_exists($data['command'], Artisan::all())) {
-                return $this->error('Команда не зарегистрирована в системе', 422);
-            }
-            if (in_array($data['command'], self::COMMAND_BLACKLIST)) {
-                return $this->error('Эта команда запрещена', 422);
-            }
-        }
-
-        if (isset($data['expression']) && !CronExpression::isValidExpression($data['expression'])) {
-            return $this->error('Некорректное cron-выражение', 422);
+        $data = $this->taskData($request, $task);
+        if ($data instanceof JsonResponse) {
+            return $data;
         }
 
         $task->update($data);
         ScheduledTask::clearScheduleCache();
 
         $this->logAction('schedule.update', 'scheduled_task', $task->id, [
-            'command' => $task->command,
+            'command' => $task->runKey(),
+            'action_id' => $task->action_id,
+            'queue_id' => $task->queue_id,
         ]);
 
-        return $this->success($task, 'Задача обновлена');
+        return $this->success(['command' => $task->runKey()] + $task->toArray(), 'Задача обновлена');
+    }
+
+    private function taskData(Request $request, ?ScheduledTask $task = null): array|JsonResponse
+    {
+        $isAction = $task ? $task->action_id !== null
+            : !$request->filled('command') || $request->hasAny(['action_id', 'queue_id', 'action_params']);
+        $rules = [
+            'expression' => ($task ? 'sometimes' : 'required').'|string|max:50',
+            'description' => 'nullable|string|max:255',
+            'without_overlapping' => 'boolean',
+            'is_active' => 'boolean',
+        ];
+
+        if ($isAction) {
+            $rules += [
+                'action_id' => ($task ? 'sometimes' : 'required').'|integer',
+                'queue_id' => ($task ? 'sometimes' : 'required').'|integer',
+                'action_params' => 'nullable|array',
+                'command' => 'prohibited',
+                'arguments' => 'prohibited',
+            ];
+        } elseif (!$task?->is_system) {
+            // Совместимость с ранее созданными задачами Artisan.
+            $rules += ['command' => 'string|max:255', 'arguments' => 'nullable|string|max:255'];
+        }
+
+        $validator = Validator::make($request->all(), $rules, [
+            'action_id.required' => 'Выберите Action.',
+            'queue_id.required' => 'Выберите очередь.',
+        ]);
+        if ($validator->fails()) {
+            return $this->error($validator->errors()->first(), 422);
+        }
+
+        $data = $validator->validated();
+        if (isset($data['expression']) && !CronExpression::isValidExpression($data['expression'])) {
+            return $this->error('Некорректное cron-выражение', 422);
+        }
+
+        if (!$isAction) {
+            if (isset($data['command']) && $data['command'] !== $task?->command) {
+                if (!array_key_exists($data['command'], Artisan::all()) || in_array($data['command'], self::COMMAND_BLACKLIST, true)) {
+                    return $this->error('Команда недоступна для расписания', 422);
+                }
+            }
+            return $data;
+        }
+
+        $action = Action::find($data['action_id'] ?? $task?->action_id);
+        if (!$action) {
+            return $this->error('Выбранный Action не найден.', 422);
+        }
+        $queueId = $data['queue_id'] ?? $task?->queue_id;
+        if (!Queue::active()->whereKey($queueId)->exists()) {
+            return $this->error('Выберите активную очередь.', 422);
+        }
+
+        $params = $action->id === $task?->action_id ? ($task->action_params ?? []) : [];
+        if (array_key_exists('action_params', $data)) {
+            $params = $data['action_params'] ?? [];
+        }
+        $schema = $action->params ?? [];
+        if (array_diff_key($params, $schema)) {
+            return $this->error('В задаче есть параметры, которых нет у выбранного Action.', 422);
+        }
+        foreach ($schema as $name => $config) {
+            $config = is_array($config) ? $config : ['type' => $config];
+            $label = $config['label'] ?? $name;
+            if (!isset($params[$name]) || $params[$name] === '') {
+                if (!empty($config['required']) && (!isset($config['default']) || $config['default'] === '')) {
+                    return $this->error("Заполните параметр «{$label}».", 422);
+                }
+                unset($params[$name]);
+                continue;
+            }
+            $value = $params[$name];
+            $valid = match ($config['type'] ?? 'text') {
+                'number', 'float' => is_int($value) || is_float($value),
+                'integer', 'int' => is_int($value),
+                'checkbox', 'boolean', 'bool' => is_bool($value),
+                'array', 'object' => is_array($value),
+                'select' => $this->validOption($value, $config['options'] ?? null),
+                default => is_scalar($value),
+            };
+            if (!$valid) {
+                return $this->error("Проверьте значение параметра «{$label}».", 422);
+            }
+        }
+
+        $data['action_params'] = $params ?: null;
+        $data['command'] = 'cms:run-action';
+        $data['arguments'] = null;
+        return $data;
+    }
+
+    private function validOption(mixed $value, mixed $options): bool
+    {
+        if (!is_string($value) && !is_int($value)) {
+            return false;
+        }
+        if ($options === 'blocks' || $options === 'page_types') {
+            return validator(['id' => $value], ['id' => "integer|exists:{$options},id"])->passes();
+        }
+        if (!is_array($options)) {
+            return true;
+        }
+        if (!array_is_list($options)) {
+            return array_key_exists($value, $options);
+        }
+        foreach ($options as $option) {
+            if ($value === (is_array($option) ? ($option['value'] ?? null) : $option)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -290,7 +381,7 @@ class ScheduleController extends Controller
             return $this->error('Нельзя удалить системную задачу', 400);
         }
 
-        $command = $task->command;
+        $command = $task->runKey();
         $task->delete();
         ScheduledTask::clearScheduleCache();
 
@@ -348,11 +439,29 @@ class ScheduleController extends Controller
      */
     public function run(string $command): JsonResponse
     {
+        if (preg_match('/^action:([0-9]+)$/', $command, $match)) {
+            $task = ScheduledTask::whereNotNull('action_id')->find($match[1]);
+            if (!$task) {
+                return $this->error('Задача не найдена', 404);
+            }
+            if (!$task->queue?->is_active) {
+                return $this->error('Очередь задачи отключена', 422);
+            }
+            if (!RunScheduledAction::enqueue($task, manual: true)) {
+                return $this->error('Задача уже ожидает запуска или выполняется', 409);
+            }
+            $this->logAction('schedule.run', 'scheduled_task', $task->id, [
+                'command' => $command, 'action_id' => $task->action_id, 'queue_id' => $task->queue_id,
+            ]);
+
+            return $this->success(['status' => 'queued', 'queue' => $task->queue->name], 'Задача добавлена в очередь');
+        }
+
         $event = $this->findScheduleEvent($command);
         $isDbOnlyTask = false;
 
         if (!$event) {
-            $dbTask = ScheduledTask::where('command', $command)->first();
+            $dbTask = ScheduledTask::whereNull('action_id')->where('command', $command)->first();
             if (!$dbTask) {
                 return $this->error('Команда не найдена', 404);
             }

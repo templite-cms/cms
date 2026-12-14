@@ -87,14 +87,8 @@ class TemplatePageController extends Controller
         ], ['title' => $template->name]);
     }
 
-    /**
-     * Создание нового шаблона.
-     * Экран: Templates/Edit (пустая форма)
-     */
-    public function create()
+    public function create(): \Illuminate\Http\RedirectResponse
     {
-        return CmsResponse::page('packages/templite/cms/resources/js/entries/templates-edit.js', [
-            'template' => null,
-        ], ['title' => 'Новый шаблон']);
+        return redirect()->route('cms.templates.index', ['create' => 1]);
     }
 }

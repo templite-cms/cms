@@ -13,7 +13,7 @@ use Templite\Cms\Services\ActionChannel;
  * @OA\Info(
  *     title="Templite CMS API",
  *     version="1.0.0",
- *     description="REST API для Templite CMS -- блочной CMS на Laravel 11",
+ *     description="REST API для Templite CMS -- блочной CMS на Laravel",
  *     @OA\Contact(email="support@templite.ru")
  * )
  *

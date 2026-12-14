@@ -141,7 +141,6 @@ class BlockController extends Controller
         $inlineScript = $request->input('script');
 
         $blockHtml = '';
-        $css = '';
         $js = '';
 
         // Данные превью — из выбранного пресета, иначе из пресета по умолчанию
@@ -191,7 +190,7 @@ class BlockController extends Controller
             $templateFile = $path . '/template.blade.php';
             if (file_exists($templateFile)) {
                 try {
-                    $blockHtml = $this->blockRenderer->render($block, $fields, $actions, null, $global);
+                    $blockHtml = $this->blockRenderer->render($block, $fields, $actions, null, $global, throwOnError: true);
                 } catch (\Throwable $e) {
                     $blockHtml = '<div style="color:#ef4444;padding:16px;font-family:monospace;font-size:13px">'
                         . '<strong>Template Error:</strong><br>'
@@ -205,18 +204,8 @@ class BlockController extends Controller
                 . '</div>';
         }
 
-        // Style: inline или с диска
-        if ($inlineStyle !== null) {
-            $compiledCss = $this->blockRenderer->compileStylesFromString($inlineStyle, $block->slug);
-            if ($compiledCss) {
-                $css = $compiledCss;
-            }
-        } elseif ($path) {
-            $compiledCss = $this->blockRenderer->compileStyles($block);
-            if ($compiledCss) {
-                $css = $compiledCss;
-            }
-        }
+        $styles = $this->blockRenderer->previewStyles($inlineStyle, $path, $block->slug);
+        $css = $styles['css'];
 
         // Script: inline или с диска
         if ($inlineScript !== null) {
@@ -275,7 +264,7 @@ class BlockController extends Controller
             'js' => $allJs,
         ]);
 
-        return $this->success(['html' => $html]);
+        return $this->success(['html' => $html, 'scss_error' => $styles['error'] ?? $componentAssets['scss_error']]);
     }
 
     /** @OA\Post(path="/blocks/{id}/screenshot", summary="Загрузить скриншот блока", tags={"Blocks"}, security={{"bearerAuth":{}}}, @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")), @OA\RequestBody(required=true, @OA\MediaType(mediaType="multipart/form-data", @OA\Schema(@OA\Property(property="screenshot", type="string", format="binary")))), @OA\Response(response=200, description="Скриншот сохранён")) */

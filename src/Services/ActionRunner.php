@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Templite\Cms\Contracts\ActionContext;
 use Templite\Cms\Contracts\BlockActionInterface;
+use Templite\Cms\Models\Action;
 use Templite\Cms\Models\Block;
 use Templite\Cms\Models\Page;
 
@@ -106,6 +107,32 @@ class ActionRunner
         );
 
         return $actionInstance->handle($params, $context);
+    }
+
+    public function runScheduled(Action $action, array $params): void
+    {
+        // Воркер мог стартовать ещё до создания файла.
+        $this->actionRegistry->scanStorageActions();
+        $instance = $this->actionRegistry->resolve($action->slug);
+        if (!$instance) {
+            throw new \RuntimeException("Не удалось загрузить Action «{$action->slug}».");
+        }
+        $entry = $this->actionRegistry->find($action->slug);
+        if (is_array($entry) && isset($entry['path'])) {
+            $hash = ActionRegistry::loadedCodeHash($entry['path']);
+            if ($hash && $hash !== hash_file('sha256', $entry['path'])) {
+                throw new \RuntimeException('Код Action изменился. Перезапустите воркеры очередей.');
+            }
+        }
+
+        $global = app()->bound('global_fields') ? app('global_fields') : [];
+        $context = new ActionContext(
+            page: Page::orderBy('id')->first() ?? new Page(),
+            request: Request::create('/', 'GET'),
+            global: is_array($global) ? $global : [],
+            blockData: [],
+        );
+        $instance->handle(array_replace($this->getDefaultParams($instance), $params), $context);
     }
 
     /**

@@ -46,7 +46,7 @@ class HealthWidget implements DashboardWidget
 
     public function data(Manager $manager, array $query = []): array
     {
-        $settingsUrl = Route::has('cms.core-settings.index') ? route('cms.core-settings.index') : null;
+        $tasksUrl = Route::has('cms.core-settings.index') ? route('cms.core-settings.index', ['tab' => 'tasks']) : null;
 
         $failedJobsTable = config('queue.failed.table', 'failed_jobs');
 
@@ -54,13 +54,13 @@ class HealthWidget implements DashboardWidget
             [
                 'label' => 'Сбоев расписания за сутки',
                 'value' => ScheduleHistory::where('status', 'fail')->where('ran_at', '>=', now()->subDay())->count(),
-                'url' => $settingsUrl,
+                'url' => $tasksUrl,
                 'tone' => 'danger',
             ],
             [
                 'label' => 'Упавших заданий очереди',
                 'value' => Schema::hasTable($failedJobsTable) ? DB::table($failedJobsTable)->count() : 0,
-                'url' => $settingsUrl,
+                'url' => $tasksUrl,
                 'tone' => 'danger',
             ],
         ];

@@ -75,29 +75,8 @@ class ComponentController extends Controller
         ], ['title' => $component->name]);
     }
 
-    /**
-     * Создание нового компонента.
-     * Экран: Components/Edit (пустая форма)
-     */
-    public function create()
+    public function create(): \Illuminate\Http\RedirectResponse
     {
-        return CmsResponse::page('packages/templite/cms/resources/js/entries/components-edit.js', [
-            'component' => null,
-            'templates' => TemplatePage::orderBy('name')->get(['id', 'name', 'slug']),
-            'globalFieldDefinitions' => GlobalField::orderBy('order')
-                ->get(['id', 'key', 'name', 'type', 'parent_id']),
-            'pageAttributeDefinitions' => PageTypeAttribute::with('pageType:id,name')
-                ->orderBy('order')
-                ->get(['id', 'page_type_id', 'key', 'name', 'type'])
-                ->map(fn ($attr) => [
-                    'key' => $attr->key,
-                    'name' => $attr->name,
-                    'type' => $attr->type,
-                    'page_type_name' => $attr->pageType->name ?? 'Без типа',
-                ]),
-            'componentDefinitions' => Component::orderBy('name')
-                ->get(['id', 'name', 'slug', 'params', 'description', 'source']),
-            'bladeComponentReference' => $this->componentRegistry->getBladeComponentReference(),
-        ], ['title' => 'Новый компонент']);
+        return redirect()->route('cms.components.index', ['create' => 1]);
     }
 }

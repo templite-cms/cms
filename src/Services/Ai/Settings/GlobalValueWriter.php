@@ -7,9 +7,6 @@ use Templite\Cms\Models\GlobalField;
 
 /**
  * Сверка присланных значений с типами полей.
- *
- * saveValues() принимает что угодно и пишет как есть: подсунутое в поле img
- * название файла вместо id обнаружится только пустой картинкой на странице.
  */
 class GlobalValueWriter
 {
@@ -74,6 +71,10 @@ class GlobalValueWriter
             return ['Повторитель принимает список строк: [{"title": "…", "url": "…"}].'];
         }
 
+        if ($error = $field->rowCountError(count($value))) {
+            return [$error];
+        }
+
         $children = $field->children->keyBy('key');
         $messages = [];
 
@@ -82,6 +83,12 @@ class GlobalValueWriter
                 $messages[] = "Строка {$index} должна быть объектом из полей повторителя.";
 
                 continue;
+            }
+
+            foreach ($children as $child) {
+                if ($child->isRepeater() && ! array_key_exists($child->key, $row) && ($error = $child->rowCountError(0))) {
+                    $messages[] = $error;
+                }
             }
 
             foreach ($row as $childKey => $childValue) {
@@ -93,13 +100,10 @@ class GlobalValueWriter
                     continue;
                 }
 
-                if (is_array($childValue) && array_is_list($childValue)) {
-                    $messages[] = "Поле «{$childKey}» — повторитель внутри повторителя. Второй уровень вложенности не сохраняется и не рендерится.";
-
-                    continue;
-                }
-
-                foreach ($this->validateScalar($child, $childValue) as $message) {
+                $errors = $child->isRepeater()
+                    ? $this->validateRepeater($child, $childValue)
+                    : $this->validateScalar($child, $childValue);
+                foreach ($errors as $message) {
                     $messages[] = "Строка {$index}, поле «{$childKey}»: {$message}";
                 }
             }

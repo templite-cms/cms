@@ -144,11 +144,11 @@ class ActionCodeValidator
             $errors = array_merge($errors, $backtickErrors);
         }
 
-        // 2. Токенизация
-        $tokens = @token_get_all($code);
-        if ($tokens === false) {
-            $errors[] = 'Не удалось разобрать PHP-код (синтаксическая ошибка).';
-            return $errors;
+        // TOKEN_PARSE проверяет синтаксис без загрузки класса и исполнения файла.
+        try {
+            $tokens = token_get_all($code, TOKEN_PARSE);
+        } catch (\CompileError $e) {
+            return ["Синтаксическая ошибка PHP (строка {$e->getLine()}): {$e->getMessage()}"];
         }
 
         // 3. Проверка структуры: ровно один класс, реализующий BlockActionInterface

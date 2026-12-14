@@ -13,7 +13,9 @@ class LogController extends Controller
 {
     public function index(Request $request)
     {
-        $query = ManagerLog::with('manager')->orderByDesc('created_at');
+        $order = $request->input('sort_field') === 'created_at' && $request->input('sort_order') === 'asc'
+            ? 'asc' : 'desc';
+        $query = ManagerLog::with('manager')->orderBy('created_at', $order)->orderBy('id', $order);
 
         if ($request->filled('manager_id')) {
             $query->where('manager_id', $request->input('manager_id'));

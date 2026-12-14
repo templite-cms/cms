@@ -24,7 +24,8 @@ class ComponentController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:255', 'slug' => 'required|string|max:255|unique:components',
-            'source' => 'string|in:database,file,vendor', 'params' => 'nullable|array|list', 'params.*' => 'array', 'description' => 'nullable|string',
+            'source' => 'string|in:database,file,vendor', 'params' => 'nullable|array|list', 'params.*' => 'array',
+            'params.*.key' => 'required|string|distinct:strict', 'description' => 'nullable|string',
         ]);
         $component = Component::create($data);
 
@@ -71,7 +72,8 @@ class ComponentController extends Controller
         $component = Component::findOrFail($id);
         $data = $request->validate([
             'name' => 'sometimes|string|max:255', 'slug' => 'sometimes|string|max:255|unique:components,slug,' . $id,
-            'params' => 'nullable|array|list', 'params.*' => 'array', 'description' => 'nullable|string',
+            'params' => 'nullable|array|list', 'params.*' => 'array',
+            'params.*.key' => 'required|string|distinct:strict', 'description' => 'nullable|string',
         ]);
         $component->update($data);
 
@@ -108,7 +110,6 @@ class ComponentController extends Controller
         $inlineScript = $request->input('script_code');
 
         $templateHtml = '';
-        $css = '';
         $js = '';
 
         // Собираем default-значения параметров
@@ -158,25 +159,9 @@ class ComponentController extends Controller
             }
         }
 
-        // Style: inline или с диска
-        if ($inlineStyle !== null) {
-            try {
-                $compiler = new \ScssPhp\ScssPhp\Compiler();
-                $css = $compiler->compileString($inlineStyle)->getCss();
-            } catch (\Throwable $e) {
-                $css = "/* SCSS Error: " . addslashes($e->getMessage()) . " */";
-            }
-        } else {
-            $styleFile = $path . '/style.scss';
-            if (file_exists($styleFile)) {
-                try {
-                    $compiler = new \ScssPhp\ScssPhp\Compiler();
-                    $css = $compiler->compileString(file_get_contents($styleFile))->getCss();
-                } catch (\Throwable $e) {
-                    $css = "/* SCSS Error: " . addslashes($e->getMessage()) . " */";
-                }
-            }
-        }
+        $blockRenderer = app(BlockRenderer::class);
+        $styles = $blockRenderer->previewStyles($inlineStyle, $path);
+        $css = $styles['css'];
 
         // Script: inline или с диска
         if ($inlineScript !== null) {
@@ -197,7 +182,6 @@ class ComponentController extends Controller
         if ($templateId) {
             $template = TemplatePage::with('libraries.files')->find($templateId);
             if ($template) {
-                $blockRenderer = app(BlockRenderer::class);
                 $templateCss = $blockRenderer->compileTemplateStyles($template) ?? '';
                 $templateJs = $blockRenderer->getTemplateScript($template) ?? '';
 
@@ -213,7 +197,7 @@ class ComponentController extends Controller
         if (!$rawTemplate && is_dir($path) && file_exists($path . '/index.blade.php')) {
             $rawTemplate = file_get_contents($path . '/index.blade.php');
         }
-        $componentAssets = app(BlockRenderer::class)->collectComponentAssets($rawTemplate);
+        $componentAssets = $blockRenderer->collectComponentAssets($rawTemplate);
 
         $allCss = ($templateCss ? "{$templateCss}\n" : '') . $componentAssets['css'] . $css;
         $allJs = ($templateJs ? "{$templateJs}\n" : '') . $componentAssets['js'] . $js;
@@ -221,7 +205,7 @@ class ComponentController extends Controller
         $componentSlug = e($component->slug);
         $wrappedContent = '<div class="cms-component cms-component--' . $componentSlug . '">' . $templateHtml . '</div>';
 
-        $html = app(BlockRenderer::class)->renderPreviewWrapper([
+        $html = $blockRenderer->renderPreviewWrapper([
             'cdnCss' => $cdnCssLinks,
             'css' => $allCss,
             'content' => $wrappedContent,
@@ -229,6 +213,6 @@ class ComponentController extends Controller
             'js' => $allJs,
         ]);
 
-        return $this->success(['html' => $html]);
+        return $this->success(['html' => $html, 'scss_error' => $styles['error'] ?? $componentAssets['scss_error']]);
     }
 }

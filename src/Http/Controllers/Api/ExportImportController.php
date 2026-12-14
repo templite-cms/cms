@@ -178,10 +178,8 @@ class ExportImportController extends Controller
         ]);
 
         $file = $request->file('file');
+        $result = $this->importService->upload($file->getRealPath());
         $path = $file->store('imports', 'local');
-        $fullPath = Storage::disk('local')->path($path);
-
-        $result = $this->importService->upload($fullPath);
 
         return $this->success([
             'path' => $path,

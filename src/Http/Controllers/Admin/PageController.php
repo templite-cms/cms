@@ -114,7 +114,7 @@ class PageController extends Controller
     {
         $page = Page::with([
             'pageType.attributes',
-            'attributeValues',
+            'attributeValues.attribute',
             'pageBlocks.preset',
             'pageBlocks.block.blockType',
             'pageBlocks.block.blockActions.action',
@@ -125,7 +125,9 @@ class PageController extends Controller
         ])->findOrFail($id);
 
         return CmsResponse::page('packages/templite/cms/resources/js/entries/pages-edit.js', [
-            'page' => $page,
+            'page' => array_replace($page->toArray(), [
+                'attribute_values' => (object) app(\Templite\Cms\Services\PageAttributeValues::class)->read($page),
+            ]),
             'pageTypes' => PageType::with('attributes')->orderBy('name')->get(),
             'templates' => TemplatePage::orderBy('name')->get(['id', 'name']),
             // Себя и свои вложенные страницы родителем сделать нельзя
@@ -138,20 +140,9 @@ class PageController extends Controller
     }
 
 
-    /**
-     * Создание новой страницы.
-     * Экран: Pages/Edit (пустая форма)
-     */
-    public function create()
+    public function create(): \Illuminate\Http\RedirectResponse
     {
-        return CmsResponse::page('packages/templite/cms/resources/js/entries/pages-edit.js', [
-            'page' => null,
-            'pageTypes' => PageType::with('attributes')->orderBy('name')->get(),
-            'templates' => TemplatePage::orderBy('name')->get(['id', 'name']),
-            'parentOptions' => Page::orderBy('title')->get(['id', 'title', 'url']),
-            'availableBlocks' => $this->getAvailableBlocks(),
-            'handlers' => app(HandlerRegistry::class)->all(),
-        ], ['title' => 'Новая страница']);
+        return redirect()->route('cms.pages.index', ['create' => 1]);
     }
 
     /**

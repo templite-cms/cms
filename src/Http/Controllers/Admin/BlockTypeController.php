@@ -31,14 +31,8 @@ class BlockTypeController extends Controller
         ], ['title' => 'Редактирование типа блока']);
     }
 
-    /**
-     * Создание нового типа блока.
-     * Экран: BlockTypes/Edit (пустая форма)
-     */
-    public function create(): Response
+    public function create(): \Illuminate\Http\RedirectResponse
     {
-        return CmsResponse::page('packages/templite/cms/resources/js/entries/block-types-edit.js', [
-            'blockType' => null,
-        ], ['title' => 'Новый тип блока']);
+        return redirect()->route('cms.block-types.index', ['create' => 1]);
     }
 }

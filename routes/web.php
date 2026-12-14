@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Support\Facades\Route;
 use Templite\Cms\Http\Controllers\Web\RenderController;
 use Templite\Cms\Http\Controllers\Web\SitemapController;
@@ -24,7 +26,7 @@ Route::middleware(['web', 'cms.security_headers', 'cms.global_fields', 'cms.time
     Route::match(['get', 'post'], '/action/{actionSlug}', [DirectActionController::class, 'handle'])
         ->where('actionSlug', '[a-z0-9_-]+')
         ->middleware(['throttle:10,1', 'cms.honeypot'])
-        ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
+        ->withoutMiddleware([PreventRequestForgery::class, VerifyCsrfToken::class])
         ->name('cms.direct-action');
 
     // XML Sitemap
@@ -32,7 +34,7 @@ Route::middleware(['web', 'cms.security_headers', 'cms.global_fields', 'cms.time
 
     // Block Actions (обработка POST-запросов форм)
     // TASK-S01: Rate limiting (10 запросов/мин) + honeypot anti-bot защита.
-    // CSRF-токен проверяется автоматически через middleware 'web' (VerifyCsrfToken).
+    // CSRF-токен проверяется автоматически через middleware 'web'.
     Route::post('/cms/block-action/{pageBlockId}', [BlockActionController::class, 'handle'])
         ->middleware(['throttle:10,1', 'cms.honeypot'])
         ->name('cms.block-action');
@@ -43,10 +45,11 @@ Route::middleware(['web', 'cms.security_headers', 'cms.global_fields', 'cms.time
     // Главная страница
     Route::get('/', [RenderController::class, 'home'])->name('cms.home');
 
-    // Catch-all: рендер страниц по URL (должен быть последним!)
+    // Явные маршруты приложения (включая /up) имеют приоритет над страницами CMS.
     // Исключаем префикс админки и API из catch-all
     $adminUrl = config('cms.admin_url', 'cms');
     Route::get('/{url}', [RenderController::class, 'page'])
+        ->fallback()
         ->where('url', '^(?!' . preg_quote($adminUrl, '/') . '(/|$)|api/|action/|\.well-known/|oauth/).*')
         ->name('cms.page');
 });

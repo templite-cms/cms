@@ -8,6 +8,7 @@ use Illuminate\Validation\ValidationException;
 use Templite\Cms\Contracts\BlockActionInterface;
 use Templite\Cms\Http\Resources\ActionResource;
 use Templite\Cms\Models\Action;
+use Templite\Cms\Models\ScheduledTask;
 use Templite\Cms\Models\Page;
 use Templite\Cms\Services\ActionCodeValidator;
 use Templite\Cms\Services\ActionRegistry;
@@ -195,6 +196,9 @@ class ActionController extends Controller
     public function destroy(int $id): JsonResponse
     {
         $action = Action::findOrFail($id);
+        if (ScheduledTask::where('action_id', $id)->exists()) {
+            return $this->error('Action используется в расписании. Сначала измените или удалите связанные задачи.', 409);
+        }
         $name = $action->name;
         $action->delete();
 

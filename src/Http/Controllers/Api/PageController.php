@@ -20,6 +20,7 @@ use Templite\Cms\Services\CacheManager;
 use Templite\Cms\Services\HandlerRegistry;
 use Templite\Cms\Services\LibraryAssetBuilder;
 use Templite\Cms\Services\UrlGenerator;
+use Templite\Cms\Services\PageAttributeValues;
 
 class PageController extends Controller
 {
@@ -190,7 +191,7 @@ class PageController extends Controller
      *     @OA\Response(response=422, description="Ошибка валидации")
      * )
      */
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, array $importMetadata = []): JsonResponse
     {
         $data = $request->validate([
             'title' => 'required|string|max:255',
@@ -223,7 +224,7 @@ class PageController extends Controller
 
         $page = new Page($data);
         $page->created_by = auth()->id();
-        $page->save();
+        $this->savePage($page, $importMetadata);
 
         app(\Templite\Cms\Services\PageAssetCompiler::class)->compile($page);
 
@@ -267,12 +268,13 @@ class PageController extends Controller
      *     @OA\Response(response=404, description="Не найдена")
      * )
      */
-    public function update(Request $request, int $id): JsonResponse
+    public function update(Request $request, int $id, array $importMetadata = []): JsonResponse
     {
         $page = Page::findOrFail($id);
 
         $data = $request->validate([
             'title' => 'sometimes|string|max:255',
+            'attribute_values' => 'sometimes|array',
             'alias' => 'sometimes|nullable|string|max:255',
             'url' => 'sometimes|nullable|string|max:500',
             'url_auto' => 'sometimes|boolean',
@@ -321,7 +323,13 @@ class PageController extends Controller
         }
 
         $oldUrl = $page->url;
-        $page->update($data);
+        $attributes = $data['attribute_values'] ?? [];
+        unset($data['attribute_values']);
+        $page->fill($data);
+        DB::transaction(function () use ($page, $importMetadata, $attributes) {
+            $this->savePage($page, $importMetadata);
+            app(PageAttributeValues::class)->save($page, $attributes);
+        });
 
         // Потомки с авто-URL строятся от URL родителя
         if ($page->url !== $oldUrl) {
@@ -334,6 +342,21 @@ class PageController extends Controller
         $this->logAction('update', 'page', $page->id, ['title' => $page->title]);
 
         return $this->success(new PageResource($page->fresh(['pageType', 'image', 'screenshot'])));
+    }
+
+    /** Даты и счётчик передаются отдельно только при импорте, вне входных полей HTTP-запроса. */
+    private function savePage(Page $page, array $importMetadata): void
+    {
+        foreach (['views', 'created_at', 'updated_at'] as $key) {
+            if (isset($importMetadata[$key])) {
+                $page->{$key} = $importMetadata[$key];
+            }
+        }
+        if ($page->exists && isset($importMetadata['updated_at'])) {
+            Page::withoutTimestamps(fn () => $page->save());
+        } else {
+            $page->save();
+        }
     }
 
     /**

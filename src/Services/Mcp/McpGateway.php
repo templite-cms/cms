@@ -17,6 +17,7 @@ class McpGateway
 
     /** Таймаут прокси (с) для долгих инструментов; остальные — по умолчанию прокси. */
     private const TIMEOUTS = [
+        'upload_code_files' => 120,
         'test_action' => 120,
         'upload_media_from_url' => 120,
         'add_cdn_library' => 120,

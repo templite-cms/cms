@@ -1,6 +1,6 @@
 # Templite CMS
 
-Open-source блочная CMS на стеке Laravel 12 + Vue 3 (MPA + Vue Islands) для корпоративных сайтов. Распространяется как набор Composer-пакетов.
+Open-source блочная CMS на стеке Laravel 13 + Vue 3 (MPA + Vue Islands) для корпоративных сайтов. Распространяется как набор Composer-пакетов.
 
 ## Возможности
 
@@ -23,8 +23,8 @@ Open-source блочная CMS на стеке Laravel 12 + Vue 3 (MPA + Vue Isl
 
 ## Требования
 
-- PHP 8.2+
-- Laravel 11 или 12
+- Laravel 13 с PHP 8.3+
+- Для существующих проектов пакет также допускает Laravel 11 и 12 с PHP 8.2+
 - MySQL 8.0+ или PostgreSQL 14+
 - Node.js 18+ (для сборки фронтенда из исходников)
 

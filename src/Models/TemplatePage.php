@@ -19,6 +19,7 @@ class TemplatePage extends Model implements Exportable
     protected $fillable = [
         'name',
         'slug',
+        'description',
         'settings',
         'screen',
     ];
@@ -66,6 +67,7 @@ class TemplatePage extends Model implements Exportable
         return [
             'name' => $this->name,
             'slug' => $this->slug,
+            'description' => $this->description,
             'settings' => $this->settings,
             'screen_path' => $this->screenshot?->path,
             'library_slugs' => $this->libraries->pluck('slug')->toArray(),
@@ -128,6 +130,7 @@ class TemplatePage extends Model implements Exportable
             ['slug' => $data['slug']],
             [
                 'name' => $data['name'],
+                'description' => $data['description'] ?? null,
                 'settings' => $data['settings'] ?? null,
                 'screen' => $screenId,
             ]

@@ -29,6 +29,7 @@ class BlockRenderer implements BlockRendererInterface
         array $actions,
         ?Page $page,
         array $global,
+        bool $throwOnError = false,
     ): string {
         $blockPath = $this->resolveBlockPath($block);
 
@@ -48,10 +49,14 @@ class BlockRenderer implements BlockRendererInterface
         $violations = $validator->validate($templateContent);
 
         if (!empty($violations)) {
-            report(new \Templite\Cms\Exceptions\UnsafeTemplateException(
+            $error = new \Templite\Cms\Exceptions\UnsafeTemplateException(
                 "Block '{$block->slug}' template contains unsafe constructs: " . implode(', ', $violations),
                 $violations
-            ));
+            );
+            if ($throwOnError) {
+                throw $error;
+            }
+            report($error);
 
             return "<!-- Block '{$block->slug}' blocked: unsafe template -->";
         }
@@ -73,6 +78,9 @@ class BlockRenderer implements BlockRendererInterface
         try {
             $html = view("{$namespace}::template", $variables)->render();
         } catch (\Throwable $e) {
+            if ($throwOnError) {
+                throw $e;
+            }
             report($e);
 
             if (config('cms.dev_mode', false)) {
@@ -318,6 +326,7 @@ JS;
                 $result = $compiler->compileString($scss);
                 return $result->getCss();
             } catch (\Throwable $e) {
+                logger()->warning('SCSS compilation failed', ['template' => $template->slug, 'message' => $e->getMessage()]);
                 if (config('cms.dev_mode', false)) {
                     return "/* Template SCSS Error: {$e->getMessage()} */";
                 }
@@ -418,6 +427,7 @@ JS;
 
             return $result->getCss();
         } catch (\Throwable $e) {
+            logger()->warning('SCSS compilation failed', ['component' => $slug, 'message' => $e->getMessage()]);
             if (config('cms.dev_mode', false)) {
                 return "/* Component SCSS Error ({$slug}): {$e->getMessage()} */";
             }
@@ -443,6 +453,7 @@ JS;
 
             return $result->getCss();
         } catch (\Throwable $e) {
+            logger()->warning('SCSS compilation failed', ['block' => $blockSlug, 'message' => $e->getMessage()]);
             if (config('cms.dev_mode', false)) {
                 return "/* SCSS Error: {$e->getMessage()} */";
             }
@@ -465,6 +476,29 @@ JS;
     public function expandScope(string $scss, string $blockSlug): string
     {
         return preg_replace('/:scope\b/', '[data-block="' . $blockSlug . '"]', $scss);
+    }
+
+    /** В превью ошибка компиляции нужна редактору даже при выключенном dev_mode. */
+    public function previewStyles(?string $inline, ?string $path, ?string $blockSlug = null): array
+    {
+        try {
+            if ($inline === null && $path) {
+                if (is_file($path.'/style.scss')) {
+                    $inline = file_get_contents($path.'/style.scss');
+                } elseif (is_file($path.'/style.css')) {
+                    return ['css' => file_get_contents($path.'/style.css')];
+                }
+            }
+            if ($inline === null || trim($inline) === '') {
+                return ['css' => ''];
+            }
+
+            $scss = $blockSlug === null ? $inline : $this->expandScope($inline, $blockSlug);
+
+            return ['css' => $this->getScssCompiler()->compileString($scss)->getCss()];
+        } catch (\Throwable $e) {
+            return ['css' => '', 'error' => $e->getMessage()];
+        }
     }
 
     /**
@@ -501,7 +535,7 @@ JS;
     /**
      * Collect compiled CSS and JS for components referenced in Blade content.
      *
-     * @return array{css: string, js: string}
+     * @return array{css: string, js: string, scss_error: ?string}
      */
     public function collectComponentAssets(string ...$bladeContents): array
     {
@@ -514,8 +548,13 @@ JS;
         $css = '';
         $js = '';
 
+        $errors = [];
         foreach ($slugs as $slug) {
-            $compCss = $this->compileComponentStyles($slug);
+            $styles = $this->previewStyles(null, $this->resolveComponentPath($slug));
+            if (isset($styles['error'])) {
+                $errors[] = $slug.': '.$styles['error'];
+            }
+            $compCss = $styles['css'];
             if ($compCss) {
                 $css .= "/* Component: {$slug} */\n{$compCss}\n";
             }
@@ -525,7 +564,7 @@ JS;
             }
         }
 
-        return ['css' => $css, 'js' => $js];
+        return ['css' => $css, 'js' => $js, 'scss_error' => $errors ? implode("\n", $errors) : null];
     }
 
     /**

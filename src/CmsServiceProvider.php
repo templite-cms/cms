@@ -3,6 +3,7 @@
 namespace Templite\Cms;
 
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Queue\Worker;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Routing\Router;
@@ -12,6 +13,9 @@ use Templite\Cms\Http\Middleware\GlobalFieldsMiddleware;
 use Templite\Cms\Http\Middleware\HoneypotProtection;
 use Templite\Cms\Http\Middleware\OptimizeImages;
 use Templite\Cms\Http\Middleware\Timezone;
+use Templite\Cms\Jobs\RunScheduledAction;
+use Templite\Cms\Models\Queue;
+use Templite\Cms\Models\ScheduledTask;
 use Templite\Cms\Services\ActionRegistry;
 use Templite\Cms\Services\BlockRegistry;
 use Templite\Cms\Services\CacheManager;
@@ -123,6 +127,27 @@ class CmsServiceProvider extends ServiceProvider
                 __DIR__ . '/../dist/build' => public_path('build'),
             ], 'cms-build');
 
+            // Только queue:work --name=templite. Обычные воркеры с --queue
+            // продолжают слушать указанные им очереди.
+            Worker::popUsing('templite', static function (callable $pop) {
+                $manager = app('queue');
+                $checkPause = method_exists($manager, 'isPaused') && (Worker::$pausable ?? true);
+
+                // Читаем список заново между заданиями, в том числе после простоя.
+                foreach (Queue::activeNames() as $index => $name) {
+                    if ($checkPause && $manager->isPaused($manager->getDefaultDriver(), $name)) {
+                        continue;
+                    }
+
+                    if (($job = $pop($name, $index)) !== null) {
+                        return $job;
+                    }
+                }
+
+                // Нет активных очередей — ждём следующего опроса без перехода на default.
+                return null;
+            });
+
             // Команды
             $this->commands([
                 Console\Commands\CmsInstallCommand::class,
@@ -160,8 +185,17 @@ class CmsServiceProvider extends ServiceProvider
         // строка в коде шаблона значит «удалить файл», а не null, и отступы
         // кода нельзя обрезать. Ассистент передаёт их мимо HTTP — так же.
         $isMcp = fn (\Illuminate\Http\Request $request) => $request->is('api/cms/mcp/*');
-        \Illuminate\Foundation\Http\Middleware\TrimStrings::skipWhen($isMcp);
-        \Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull::skipWhen($isMcp);
+        $keepRawText = static fn (\Illuminate\Http\Request $request) => $isMcp($request)
+            || ($request->isMethod('PUT') && $request->is('api/cms/file-manager/file'));
+        \Illuminate\Foundation\Http\Middleware\TrimStrings::skipWhen($keepRawText);
+        \Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull::skipWhen($keepRawText);
+        // До auth:sanctum. При открытии ссылки браузером без токена Laravel
+        // иначе пытается перенаправить на отсутствующий маршрут login.
+        \Illuminate\Support\Facades\Route::matched(static function (\Illuminate\Routing\Events\RouteMatched $event) use ($isMcp) {
+            if ($isMcp($event->request)) {
+                $event->request->headers->set('Accept', 'application/json');
+            }
+        });
 
         // 6.2. Dynamic API rate limiter from CMS settings
         \Illuminate\Support\Facades\RateLimiter::for('cms-api', function (\Illuminate\Http\Request $request) {
@@ -239,7 +273,7 @@ class CmsServiceProvider extends ServiceProvider
                     return [
                         'tasks' => \Templite\Cms\Models\ScheduledTask::active()->get()->toArray(),
                         'queues' => \Illuminate\Support\Facades\Schema::hasTable('cms_queues')
-                            ? \Templite\Cms\Models\Queue::active()->processViaSchedule()->ordered()->get()->toArray()
+                            ? Queue::active()->processViaSchedule()->ordered()->get()->toArray()
                             : [],
                     ];
                 });
@@ -248,6 +282,19 @@ class CmsServiceProvider extends ServiceProvider
 
                 // Register scheduled tasks from DB
                 foreach ($config['tasks'] as $task) {
+                    if (!empty($task['action_id'])) {
+                        $id = $task['id'];
+                        $schedule->call(static function () use ($id) {
+                            $current = ScheduledTask::active()->whereNotNull('action_id')->find($id);
+                            if ($current) {
+                                RunScheduledAction::enqueue($current);
+                            }
+                        })->name("action:{$id}")->cron($task['expression']);
+
+                        // Историю пишет воркер после выполнения Action.
+                        continue;
+                    }
+
                     $arguments = !empty($task['arguments'])
                         ? str_getcsv($task['arguments'], ' ')
                         : [];
@@ -260,6 +307,12 @@ class CmsServiceProvider extends ServiceProvider
                     }
 
                     $this->wrapScheduleEvent($event, $task['command']);
+                }
+
+                // Docker уже обслуживает все активные очереди отдельным сервисом.
+                // Проверяем флаг вне общего кэша расписания для разных процессов.
+                if (getenv('CMS_MANAGED_QUEUE_WORKER') === '1') {
+                    return;
                 }
 
                 // Register queue workers via schedule (for non-Docker hosting)

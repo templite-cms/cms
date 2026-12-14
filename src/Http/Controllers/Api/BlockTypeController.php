@@ -20,6 +20,7 @@ class BlockTypeController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
+            'icon' => 'nullable|string|max:255',
             'name' => 'required|string|max:255', 'slug' => 'required|string|max:255|unique:block_types',
             'description' => 'nullable|string', 'type' => 'integer|in:0,1,2', 'order' => 'integer',
         ]);
@@ -35,6 +36,7 @@ class BlockTypeController extends Controller
     {
         $type = BlockType::findOrFail($id);
         $data = $request->validate([
+            'icon' => 'nullable|string|max:255',
             'name' => 'sometimes|string|max:255', 'slug' => 'sometimes|string|max:255|unique:block_types,slug,' . $id,
             'description' => 'nullable|string', 'type' => 'integer|in:0,1,2', 'order' => 'integer',
         ]);

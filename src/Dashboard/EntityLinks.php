@@ -31,7 +31,7 @@ class EntityLinks
         'block_preset' => ['Пресет', 'cms.presets.edit', BlockPreset::class, 'name'],
     ];
 
-    /** Сущности без своей страницы — ссылка на раздел: тип => [подпись, маршрут] */
+    /** Сущности без своей страницы — ссылка на раздел: тип => [подпись, маршрут, параметры?] */
     private const SECTIONS = [
         'global_settings' => ['Настройки сайта', 'cms.settings.index'],
         'core_settings' => ['Настройки ядра', 'cms.core-settings.index'],
@@ -50,11 +50,11 @@ class EntityLinks
         'block_action' => ['Action блока', 'cms.blocks.index'],
         'template_field' => ['Поле шаблона', 'cms.templates.index'],
         'page_type_attribute' => ['Атрибут типа страницы', 'cms.page-types.index'],
-        'queue' => ['Очередь', 'cms.core-settings.index'],
-        'failed_job' => ['Задание очереди', 'cms.core-settings.index'],
-        'failed_jobs' => ['Задания очереди', 'cms.core-settings.index'],
-        'scheduled_task' => ['Задача расписания', 'cms.core-settings.index'],
-        'schedule_task' => ['Задача расписания', 'cms.core-settings.index'],
+        'queue' => ['Очередь', 'cms.core-settings.index', ['tab' => 'tasks']],
+        'failed_job' => ['Задание очереди', 'cms.core-settings.index', ['tab' => 'tasks']],
+        'failed_jobs' => ['Задания очереди', 'cms.core-settings.index', ['tab' => 'tasks']],
+        'scheduled_task' => ['Задача расписания', 'cms.core-settings.index', ['tab' => 'tasks']],
+        'schedule_task' => ['Задача расписания', 'cms.core-settings.index', ['tab' => 'tasks']],
         'export_import' => ['Экспорт и импорт', 'cms.export-import.index'],
         'ai_key' => ['Ключ ИИ', 'cms.ai-settings.index'],
         'ai_settings' => ['Настройки ИИ', 'cms.ai-settings.index'],
@@ -149,12 +149,13 @@ class EntityLinks
         }
 
         [$label, $route] = self::SECTIONS[$type] ?? [$type, null];
+        $params = self::SECTIONS[$type][2] ?? [];
 
         return [
             'key' => $key,
             'type' => $label,
             'title' => $fallback ?? '',
-            'url' => $route !== null && Route::has($route) ? route($route) : null,
+            'url' => $route !== null && Route::has($route) ? route($route, $params) : null,
             'editable' => false,
         ];
     }

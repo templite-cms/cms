@@ -8,7 +8,8 @@ use Templite\Cms\Services\Ai\EditorContext;
 
 class GetPageTool implements Tool
 {
-    use ChecksManagerPermission;
+    use ChecksManagerPermission, PaginatesResults;
+
     public function name(): string
     {
         return 'get_page';
@@ -21,9 +22,9 @@ class GetPageTool implements Tool
             'properties' => [
                 'page_id' => ['type' => 'integer', 'description' => 'ID страницы'],
                 'with_data' => ['type' => 'boolean', 'default' => true, 'description' => 'false — только метаданные блоков, без их содержимого'],
+                'with_template_data' => ['type' => 'boolean', 'default' => false, 'description' => 'Вместе с with_blocks=false возвращает полные значения полей шаблона без ограничения размера'],
                 'with_blocks' => ['type' => 'boolean', 'default' => true, 'description' => 'false — только свойства страницы'],
-                'offset' => ['type' => 'integer', 'minimum' => 0, 'default' => 0],
-                'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 20],
+                ...$this->paginationSchema(),
                 'page_block_id' => ['type' => 'integer', 'description' => 'Один экземпляр блока этой страницы'],
             ],
             'required' => ['page_id'],
@@ -35,7 +36,8 @@ class GetPageTool implements Tool
         if ($denied = $this->denyWithoutPermission('pages.view')) return $denied;
         $input = validator($args, [
             'page_id' => 'required|integer', 'with_data' => 'sometimes|boolean', 'with_blocks' => 'sometimes|boolean',
-            'offset' => 'sometimes|integer|min:0', 'limit' => 'sometimes|integer|min:1|max:100', 'page_block_id' => 'sometimes|integer',
+            'with_template_data' => 'sometimes|boolean',
+            ...$this->paginationRules(), 'page_block_id' => 'sometimes|integer',
         ])->validate();
         $pageId = (int) $input['page_id'];
         $withData = (bool) ($input['with_data'] ?? true);
@@ -49,7 +51,11 @@ class GetPageTool implements Tool
                 if (!$withData) unset($block['data']);
                 return $block;
             })->all() : [];
-            return ['page' => $ctx->page, 'blocks' => $blocks, 'live' => true,
+            $livePage = $ctx->page;
+            if (!($input['with_template_data'] ?? false)) {
+                unset($livePage['template_data']);
+            }
+            return ['page' => $livePage, 'blocks' => $blocks, 'live' => true,
                 'pagination' => $withBlocks ? $this->pagination($all->count(), $offset, $limit, count($blocks)) : null];
         }
         $page = Page::find($pageId);
@@ -82,16 +88,15 @@ class GetPageTool implements Tool
         return [
             'page' => ['id' => $page->id, 'title' => $page->title, 'url' => $page->url,
                 'alias' => $page->alias, 'status' => $page->status, 'template_id' => $page->template_page_id,
+                'type_id' => $page->type_id, 'parent_id' => $page->parent_id, 'bread_title' => $page->bread_title,
+                'views' => $page->views, 'created_at' => $page->created_at?->toIso8601String(),
+                'updated_at' => $page->updated_at?->toIso8601String(),
+                'publish_at' => $page->publish_at?->toIso8601String(), 'unpublish_at' => $page->unpublish_at?->toIso8601String(),
+                ...(($input['with_template_data'] ?? false) ? ['template_data' => $page->template_data] : []),
                 'seo_data' => $page->seo_data, 'social_data' => $page->social_data, 'img' => $page->img],
             'blocks' => $blocks,
             'live' => false,
             'pagination' => $withBlocks ? $this->pagination($total, $offset, $limit, count($blocks)) : null,
         ];
-    }
-
-    private function pagination(int $total, int $offset, int $limit, int $returned): array
-    {
-        return ['total' => $total, 'offset' => $offset, 'limit' => $limit, 'returned' => $returned,
-            'next_offset' => $offset + $returned < $total ? $offset + $returned : null];
     }
 }

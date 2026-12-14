@@ -21,7 +21,7 @@ class ActivityFeed
 
     public const FILTERS = [self::FILTER_ALL, self::FILTER_AI, self::FILTER_MINE];
 
-    private const PAGE = 20;
+    private const PAGE = 5;
 
     /** Сколько сырых записей читаем за раз: серии склеиваются из них */
     private const BATCH = 200;
