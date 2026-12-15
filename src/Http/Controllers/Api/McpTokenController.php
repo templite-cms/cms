@@ -9,7 +9,9 @@ use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 use Templite\Cms\Models\Manager;
 use Templite\Cms\Models\ManagerType;
+use Templite\Cms\Services\ManagerTokens;
 use Templite\Cms\Services\Mcp\McpScope;
+use Templite\Cms\Support\IpAllowlist;
 
 /**
  * Личные MCP-токены менеджера. Токен не даёт больше прав, чем у владельца:
@@ -41,6 +43,7 @@ class McpTokenController extends Controller
                     'name' => $t->name,
                     'profile' => $scope->profile,
                     'abilities' => $scope->abilities,
+                    'allowed_ips' => ManagerTokens::allowedIps($t),
                     'own' => $own,
                     'owner' => $own ? null : ($t->tokenable?->name ?? $t->tokenable?->login),
                     'last_used_at' => $t->last_used_at,
@@ -60,10 +63,12 @@ class McpTokenController extends Controller
         $manager = $request->user();
         $abilities = $this->abilities($data['abilities'], $manager);
 
-        $token = $manager->createToken(
+        $token = ManagerTokens::issue(
+            $manager,
             $data['name'],
             $this->sanctumAbilities($abilities, $data['profile']),
             now()->addDays((int) $data['expires_days']),
+            $data['allowed_ips'] ?? null,
         );
 
         $this->logAction('create', 'mcp_token', $token->accessToken->id, [
@@ -95,6 +100,10 @@ class McpTokenController extends Controller
         }
 
         $abilities = $this->abilities($data['abilities'], $request->user());
+
+        if (array_key_exists('allowed_ips', $data)) {
+            ManagerTokens::setAllowedIps($token, $data['allowed_ips']);
+        }
 
         $token->forceFill(array_filter([
             'name' => $data['name'],
@@ -141,6 +150,7 @@ class McpTokenController extends Controller
     {
         return [
             'name' => 'required|string|max:255',
+            'allowed_ips' => ['nullable', new IpAllowlist],
             'profile' => ['required', Rule::in(McpScope::PROFILES)],
             // present, а не required: токен «только чтение» приходит с пустым списком
             'abilities' => 'present|array',

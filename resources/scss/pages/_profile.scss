@@ -812,6 +812,10 @@
   margin-bottom: 0;
 }
 
+.profile__token-modal-body {
+  overflow-y: auto;
+}
+
 .profile__token-modal {
   display: flex;
   flex-direction: column;

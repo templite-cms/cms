@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Templite\Cms\Http\Middleware\AuthManager;
 use Templite\Cms\Http\Resources\ManagerResource;
 use Templite\Cms\Models\CmsConfig;
 use Templite\Cms\Models\Manager;
@@ -151,6 +152,10 @@ class TwoFactorController extends Controller
         $manager = $this->twoFactor->validateTwoFactorId($request->input('two_factor_id'));
         if (!$manager) {
             return $this->error('Сессия 2FA истекла или недействительна. Повторите вход.', 401);
+        }
+
+        if (!$manager->allowsSessionIp($request->ip())) {
+            return AuthManager::ipDenied();
         }
 
         $code = $request->input('code');

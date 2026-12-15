@@ -6,7 +6,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Sanctum\PersonalAccessToken;
+use Templite\Cms\Http\Middleware\AuthManager;
 use Templite\Cms\Http\Resources\ManagerResource;
 use Templite\Cms\Models\CmsConfig;
 use Templite\Cms\Models\Manager;
@@ -73,6 +76,10 @@ class AuthController extends Controller
         // Проверка активности
         if (!$manager->is_active) {
             return $this->error('Аккаунт деактивирован.', 403);
+        }
+
+        if (!$manager->allowsSessionIp($request->ip())) {
+            return AuthManager::ipDenied();
         }
 
         // Проверка 2FA
@@ -184,7 +191,8 @@ class AuthController extends Controller
      *     security={{"sanctumAuth":{}}},
      *     @OA\RequestBody(required=true, @OA\JsonContent(
      *         @OA\Property(property="name", type="string"),
-     *         @OA\Property(property="email", type="string"),
+     *         @OA\Property(property="login", type="string", maxLength=255, description="Смена логина доступна в сессии админки"),
+     *         @OA\Property(property="email", type="string", nullable=true, format="email"),
      *         @OA\Property(property="password", type="string"),
      *         @OA\Property(property="settings", type="object")
      *     )),
@@ -195,13 +203,24 @@ class AuthController extends Controller
     {
         $manager = auth()->user();
 
+        if ($manager->currentAccessToken() instanceof PersonalAccessToken
+            && $request->has('login') && $request->input('login') !== $manager->login) {
+            return $this->error('Сменить логин можно только из админки.', 403);
+        }
+
         $data = $request->validate([
             'name' => 'sometimes|string|max:255',
+            'login' => ['sometimes', 'required', 'string', 'max:255', Rule::unique('managers')->ignore($manager)],
             'email' => 'sometimes|nullable|email|max:255',
             'current_password' => 'required_with:password|string',
             'password' => ['sometimes', 'string', Password::min(8)->letters()->mixedCase()->numbers(), 'confirmed'],
             'settings' => 'sometimes|array',
             'avatar_id' => 'sometimes|nullable|integer|exists:files,id',
+        ], [
+            'login.required' => 'Введите логин.',
+            'login.unique' => 'Этот логин уже занят.',
+            'login.max' => 'Логин не должен превышать 255 символов.',
+            'email.email' => 'Введите корректный email.',
         ]);
 
         if (isset($data['password'])) {

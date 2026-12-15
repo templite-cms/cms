@@ -7,10 +7,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Laravel\Sanctum\HasApiTokens;
+use Templite\Cms\Support\IpAllowlist;
 
 class Manager extends Authenticatable
 {
     use HasApiTokens;
+
+    public const DEFAULT_AVATAR_URL = '/vendor/cms/favicon.svg';
+
     protected $fillable = [
         'login',
         'email',
@@ -22,11 +26,13 @@ class Manager extends Authenticatable
         'use_personal_permissions',
         'avatar_id',
         'is_active',
+        'allowed_ips',
         'active_ai_key_id',
     ];
 
     protected $hidden = [
         'password',
+        'allowed_ips',
         'two_factor_secret',
         'two_factor_recovery_codes',
     ];
@@ -36,6 +42,7 @@ class Manager extends Authenticatable
         'personal_permissions' => 'json',
         'use_personal_permissions' => 'boolean',
         'is_active' => 'boolean',
+        'allowed_ips' => 'array',
         'two_factor_confirmed_at' => 'datetime',
     ];
 
@@ -43,9 +50,6 @@ class Manager extends Authenticatable
 
     // --- Accessors ---
 
-    /**
-     * URL аватара: загруженный файл или дефолтный аватар по ID менеджера.
-     */
     public function getAvatarUrlAttribute(): string
     {
         if ($this->avatar_id) {
@@ -58,9 +62,7 @@ class Manager extends Authenticatable
             return '/api/cms/media/serve/' . $this->avatar_id;
         }
 
-        $number = $this->id ? (($this->id - 1) % 30) + 1 : 1;
-
-        return '/api/cms/avatars/' . str_pad($number, 2, '0', STR_PAD_LEFT);
+        return self::DEFAULT_AVATAR_URL;
     }
 
     // --- Relationships ---
@@ -117,6 +119,11 @@ class Manager extends Authenticatable
     }
 
     // --- Methods ---
+
+    public function allowsSessionIp(?string $ip): bool
+    {
+        return IpAllowlist::allows($this->allowed_ips, $ip);
+    }
 
     /**
      * Проверить, включена ли 2FA у менеджера.

@@ -7,10 +7,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 use Templite\Cms\Http\Resources\ManagerResource;
 use Templite\Cms\Models\Manager;
 use Templite\Cms\Models\ManagerSession;
 use Templite\Cms\Services\ModuleRegistry;
+use Templite\Cms\Support\IpAllowlist;
 
 class ManagerController extends Controller
 {
@@ -32,6 +35,7 @@ class ManagerController extends Controller
             'name' => 'nullable|string|max:255',
             'email' => 'nullable|email|max:255',
             'type_id' => 'required|integer|exists:manager_types,id',
+            'allowed_ips' => ['nullable', new IpAllowlist],
             'settings' => 'nullable|array',
             'personal_permissions' => 'nullable|array',
             'personal_permissions.*' => ['string', Rule::in($allowedPermissions)],
@@ -95,6 +99,7 @@ class ManagerController extends Controller
             'name' => 'nullable|string|max:255',
             'email' => 'nullable|email|max:255',
             'type_id' => 'sometimes|integer|exists:manager_types,id',
+            'allowed_ips' => ['nullable', new IpAllowlist],
             'settings' => 'nullable|array',
             'personal_permissions' => 'nullable|array',
             'personal_permissions.*' => ['string', Rule::in($allowedPermissions)],
@@ -106,6 +111,17 @@ class ManagerController extends Controller
         // Проверка прав на установку personal_permissions
         if ($error = $this->validatePermissionAssignment($data)) {
             return $error;
+        }
+
+        if ($currentManager->is($manager) && array_key_exists('allowed_ips', $data)) {
+            if (!$currentManager->isAdmin() || $currentManager->currentAccessToken() instanceof PersonalAccessToken) {
+                return $this->error('Свой список IP может менять только администратор из админки.', 403);
+            }
+            if (!IpAllowlist::allows($data['allowed_ips'], $request->ip())) {
+                throw ValidationException::withMessages([
+                    'allowed_ips' => 'Добавьте текущий IP ('.$request->ip().'), чтобы сохранить доступ к админке.',
+                ]);
+            }
         }
 
         // Сохраняем старые значения для аудита

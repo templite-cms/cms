@@ -30,7 +30,7 @@ class PageRenderer
         $breadcrumbs = $this->breadcrumbGenerator->generate($page);
 
         // Загружаем блоки страницы с eager loading (только опубликованные для публики, + черновики для менеджера)
-        $isManager = auth('manager')->check();
+        $isManager = auth('manager')->user()?->allowsSessionIp($request->ip()) ?? false;
         $pageBlocks = PageBlock::where('page_id', $page->id)
             ->visible($isManager)
             ->with(['block.fields', 'block.blockActions.action', 'preset'])
@@ -98,7 +98,7 @@ class PageRenderer
                     '__blocks_content' => $blocksContent,
                 ]))->render();
 
-                return $this->injectEditButton($html, $page, $request);
+                return $isManager ? $this->injectEditButton($html, $page, $request) : $html;
             }
         }
 
@@ -107,7 +107,7 @@ class PageRenderer
             '__blocks_content' => $blocksContent,
         ]))->render();
 
-        return $this->injectEditButton($html, $page, $request);
+        return $isManager ? $this->injectEditButton($html, $page, $request) : $html;
     }
 
     /**
@@ -224,11 +224,6 @@ class PageRenderer
      */
     protected function renderEditButton(Page $page, Request $request): string
     {
-        // Проверяем сессионную авторизацию менеджера
-        if (!auth('manager')->check()) {
-            return '';
-        }
-
         $editUrl = route('cms.pages.edit', $page->id);
 
         return <<<HTML

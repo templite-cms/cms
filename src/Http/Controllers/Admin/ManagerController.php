@@ -17,6 +17,10 @@ class ManagerController extends Controller
     public function index()
     {
         return CmsResponse::page('packages/templite/cms/resources/js/entries/managers-index.js', [
+            'currentManagerId' => auth('manager')->id(),
+            'isAdmin' => auth('manager')->user()->isAdmin(),
+            'currentIp' => request()->ip(),
+            'defaultAvatarUrl' => Manager::DEFAULT_AVATAR_URL,
             'managers' => Manager::with(['managerType', 'avatar'])
                 ->orderBy('name')
                 ->get(),

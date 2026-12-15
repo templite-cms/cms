@@ -5,6 +5,7 @@ namespace Templite\Cms\Http\Controllers\Admin;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Templite\Cms\Http\CmsResponse;
+use Templite\Cms\Models\Manager;
 use Templite\Cms\Models\ManagerSession;
 
 class ProfileController extends Controller
@@ -33,6 +34,8 @@ class ProfileController extends Controller
 
         return CmsResponse::page('packages/templite/cms/resources/js/entries/profile.js', [
             'manager' => $manager,
+            'defaultAvatarUrl' => Manager::DEFAULT_AVATAR_URL,
+            'currentIp' => request()->ip(),
             'sessions' => $sessions,
         ], ['title' => 'Профиль']);
     }

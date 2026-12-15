@@ -3,17 +3,22 @@
 namespace Templite\Cms\Http\Middleware;
 
 use Closure;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
+use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
+use Templite\Cms\Models\Manager;
+use Templite\Cms\Services\ManagerTokens;
+use Templite\Cms\Support\IpAllowlist;
 
 /**
  * Middleware для аутентификации менеджера (Sanctum) и проверки прав.
  *
  * Аутентификация выполняется до этого middleware:
- * - Inertia (web) роуты: через session (EnsureFrontendRequestsAreStateful)
- * - API роуты: через Bearer token (auth:sanctum guard)
+ * - Админка: сессия менеджера
+ * - API: сессия менеджера или Bearer-токен (auth:sanctum)
  *
  * auth()->user() работает в обоих случаях: Sanctum резолвит пользователя
  * через session guard (sanctum.guard = ['manager']) или Bearer token.
@@ -34,7 +39,7 @@ class AuthManager
         // Проверка аутентификации (session или Bearer token)
         $manager = auth()->user() ?? auth('manager')->user();
 
-        if (!$manager) {
+        if (!$manager instanceof Manager) {
             if ($request->expectsJson()) {
                 return response()->json([
                     'success' => false,
@@ -59,12 +64,24 @@ class AuthManager
             return redirect()->route('cms.login');
         }
 
+        // Sanctum сначала проверяет сессию. Сам заголовок Bearer не делает запрос токенным.
+        $token = $manager->currentAccessToken();
+        $ipAllowed = $token instanceof PersonalAccessToken
+            ? IpAllowlist::allows(ManagerTokens::allowedIps($token), $request->ip())
+            : $manager->allowsSessionIp($request->ip());
+        if (!$ipAllowed) {
+            if ($request->expectsJson() || $token instanceof PersonalAccessToken) {
+                return self::ipDenied();
+            }
+
+            abort(403, 'Доступ с этого IP-адреса запрещён.');
+        }
+
         // MCP-токен ограничен профилем и abilities только внутри шлюза:
         // в обычном REST abilities не проверяются, и токен с mcp:read дал бы там всё.
         // Признак шлюза — middleware EnsureMcpToken на маршруте, а не имя:
         // маршрут модуля с похожим именем не должен открываться MCP-токену.
-        $token = method_exists($manager, 'currentAccessToken') ? $manager->currentAccessToken() : null;
-        if ($token instanceof \Laravel\Sanctum\PersonalAccessToken
+        if ($token instanceof PersonalAccessToken
             && \Templite\Cms\Services\Mcp\McpScope::isMcpToken($token)
             && ! in_array(EnsureMcpToken::class, $request->route()?->gatherMiddleware() ?? [], true)) {
             return response()->json([
@@ -75,7 +92,7 @@ class AuthManager
         }
 
         // Enforce 2FA в required-режиме (только для session-based запросов)
-        if ($request->hasSession() && !$request->bearerToken()) {
+        if ($request->hasSession() && !($token instanceof PersonalAccessToken)) {
             $twoFactorMode = \Templite\Cms\Models\CmsConfig::getValue(
                 'two_factor_mode',
                 config('cms.two_factor.mode', 'off')
@@ -132,6 +149,15 @@ class AuthManager
         app()->instance('cms.manager', $manager);
 
         return $next($request);
+    }
+
+    public static function ipDenied(): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'code' => 'ip_not_allowed',
+            'message' => 'Доступ с этого IP-адреса запрещён.',
+        ], 403);
     }
 
     /**

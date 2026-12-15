@@ -5,7 +5,9 @@ namespace Templite\Cms\Http\Controllers\Api;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Templite\Cms\Services\ManagerTokens;
 use Templite\Cms\Services\Mcp\McpScope;
+use Templite\Cms\Support\IpAllowlist;
 
 class ApiTokenController extends Controller
 {
@@ -72,6 +74,7 @@ class ApiTokenController extends Controller
                 'id' => $token->id,
                 'name' => $token->name,
                 'abilities' => $token->abilities,
+                'allowed_ips' => ManagerTokens::allowedIps($token),
                 'last_used_at' => $token->last_used_at,
                 'expires_at' => $token->expires_at,
                 'created_at' => $token->created_at,
@@ -111,6 +114,7 @@ class ApiTokenController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'abilities' => 'nullable|array',
+            'allowed_ips' => ['nullable', new IpAllowlist],
             'abilities.*' => 'string|in:*,' . implode(',', self::ALLOWED_ABILITIES),
             'expires_at' => 'nullable|date|after:now',
         ]);
@@ -130,10 +134,12 @@ class ApiTokenController extends Controller
             ? Carbon::parse($data['expires_at'])
             : null;
 
-        $token = $manager->createToken(
+        $token = ManagerTokens::issue(
+            $manager,
             $data['name'],
             $abilities,
-            $expiresAt
+            $expiresAt,
+            $data['allowed_ips'] ?? null,
         );
 
         $this->logAction('create', 'api_token', $token->accessToken->id, [
@@ -181,6 +187,7 @@ class ApiTokenController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'abilities' => 'required|array|min:1',
+            'allowed_ips' => ['nullable', new IpAllowlist],
             'abilities.*' => 'string|in:*,' . implode(',', self::ALLOWED_ABILITIES),
             // Ключ не передан — срок прежний; null — бессрочный
             'expires_at' => 'sometimes|nullable|date|after:now',
@@ -197,6 +204,10 @@ class ApiTokenController extends Controller
             : array_values(array_intersect($data['abilities'], self::ALLOWED_ABILITIES));
 
         $token->forceFill(['name' => $data['name'], 'abilities' => $abilities]);
+
+        if (array_key_exists('allowed_ips', $data)) {
+            ManagerTokens::setAllowedIps($token, $data['allowed_ips']);
+        }
 
         if (array_key_exists('expires_at', $data)) {
             $token->expires_at = $data['expires_at'] ? Carbon::parse($data['expires_at']) : null;

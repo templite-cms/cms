@@ -16,6 +16,7 @@ class ManagerResource extends JsonResource
             'name' => $this->name,
             'type_id' => $this->type_id,
             'is_active' => $this->is_active,
+            'allowed_ips' => $this->when($request->routeIs('cms.api.managers.*'), $this->allowed_ips ?? []),
             'settings' => $this->settings,
             'use_personal_permissions' => $this->use_personal_permissions,
             'personal_permissions' => $this->personal_permissions,

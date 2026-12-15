@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.1.2] - 2026-12-15
+
+### Added
+
+- Managers can restrict sign-in and active sessions to a list of IPv4 addresses, IPv6 addresses or CIDR networks. Each API and MCP token has its own optional list.
+- The manager and token forms show the current client IP and let you add it to the list. An empty list keeps access unrestricted.
+- Managers can change their login in their profile and clear an optional email address. Profiles without a photo now show the Templite icon.
+
+### Upgrade
+
+Back up the database and run `php artisan cms:update` to publish the admin assets and apply the migration. It adds nullable `allowed_ips` columns to `managers` and `personal_access_tokens`. Existing accounts and tokens keep their current access. Check `php artisan migrate:status` and restart long-running workers.
+
 ## [3.1.1] - 2026-12-14
 
 ### Compatibility
