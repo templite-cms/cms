@@ -60,6 +60,7 @@ final class ToolCatalog
         'list_media' => ['read', true],
         'list_media_folders' => ['read', true],
         'upload_media_from_url' => ['write', true],
+        'upload_media_file' => ['write', true, [self::CHANNEL_MCP]],
         'create_media_folder' => ['write', true],
         'update_media_file' => ['write', true],
         // Подтверждение сгенерированной картинки есть только в чате ассистента
@@ -145,6 +146,7 @@ final class ToolCatalog
         'list_media' => 'Файлы медиабиблиотеки: поиск по имени, фильтр по типу и папке. Значение для полей img и file — это id отсюда.',
         'list_media_folders' => 'Папки медиабиблиотеки.',
         'upload_media_from_url' => 'Скачать файл по прямой ссылке и добавить в медиабиблиотеку.',
+        'upload_media_file' => 'Загрузить один локальный PNG, JPEG, WebP, GIF, MP4 или WebM из TEMPLITE_UPLOAD_DIR прокси в публичную медиатеку. Возвращает file_id, url и sha256. Требуется media.upload.',
         'create_media_folder' => 'Создать папку в медиабиблиотеке.',
         'update_media_file' => 'Переименовать файл, задать alt/title или переместить в другую папку.',
         'generate_image' => 'Сгенерировать изображение по описанию и сохранить в медиабиблиотеку. Платная операция: по одному изображению за раз, без вариантов «на выбор».',
