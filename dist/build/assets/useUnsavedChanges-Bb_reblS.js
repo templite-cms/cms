@@ -1,0 +1,1 @@
+import{J as r,K as t}from"./DateField.vue_vue_type_style_index_0_lang-DGnaIy1Q.js";function a(e){function n(o){e.value&&(o.preventDefault(),o.returnValue="")}return r(()=>{window.addEventListener("beforeunload",n)}),t(()=>{window.removeEventListener("beforeunload",n)}),{isDirty:e}}export{a as u};

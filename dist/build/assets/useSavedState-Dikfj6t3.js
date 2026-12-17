@@ -1,1 +1,0 @@
-import{f as n,r as c}from"./x-CuOWXDIc.js";function f(s,u=()=>!1){const e=c(null),t=n(()=>JSON.stringify(s())),r=n(()=>u()||e.value!==null&&t.value!==e.value),a=()=>t.value;function o(l=a()){e.value=l}return{isDirty:r,snapshot:a,markSaved:o}}export{f as u};

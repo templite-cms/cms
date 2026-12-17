@@ -20,6 +20,7 @@ class ToolRegistry
         ListBlockTypesTool $listBlockTypes,
         CreatePageTool $createPage,
         AddBlockTool $addBlock,
+        RemoveBlockFromPageTool $removeBlockFromPage,
         ReorderPageBlocksTool $reorderPageBlocks,
         SetPageBlockStatusTool $setPageBlockStatus,
         UpdateBlockTool $updateBlock,
@@ -28,8 +29,10 @@ class ToolRegistry
         GetBlockCodeTool $getBlockCode,
         PreviewBlockTool $previewBlock,
         CreateBlockTypeTool $createBlockType,
+        DeleteBlockTypeTool $deleteBlockType,
         AddBlockFieldTool $addBlockField,
         UpdateBlockFieldTool $updateBlockField,
+        DeleteBlockFieldTool $deleteBlockField,
         UpdateBlockCodeTool $updateBlockCode,
         RestoreBlockCodeVersionTool $restoreBlockCodeVersion,
         ListMediaTool $listMedia,
@@ -59,6 +62,7 @@ class ToolRegistry
         UpdateTemplateCodeTool $updateTemplateCode,
         PreviewTemplateTool $previewTemplate,
         AddTemplateFieldTool $addTemplateField,
+        DeleteTemplateFieldTool $deleteTemplateField,
         UpdatePageTool $updatePage,
         ListComponentsTool $listComponents,
         GetComponentCodeTool $getComponentCode,
@@ -84,9 +88,10 @@ class ToolRegistry
         ApplyPresetToBlockTool $applyPresetToBlock,
     ) {
         foreach ([
-            $listPages, $listPageTypes, $getPage, $getPageBlock, $getPageSeo, $listBlockTypes, $createPage, $addBlock, $reorderPageBlocks, $setPageBlockStatus, $updateBlock,
-            $getCodeFiles, $uploadCodeFiles, $getBlockCode, $previewBlock, $createBlockType, $addBlockField,
-            $updateBlockField, $updateBlockCode, $restoreBlockCodeVersion,
+            $listPages, $listPageTypes, $getPage, $getPageBlock, $getPageSeo, $listBlockTypes, $createPage,
+            $addBlock, $removeBlockFromPage, $reorderPageBlocks, $setPageBlockStatus, $updateBlock,
+            $getCodeFiles, $uploadCodeFiles, $getBlockCode, $previewBlock, $createBlockType, $deleteBlockType,
+            $addBlockField, $updateBlockField, $deleteBlockField, $updateBlockCode, $restoreBlockCodeVersion,
             $listMedia, $listMediaFolders, $uploadMediaFromUrl,
             $createMediaFolder, $updateMediaFile, $generateImage,
             $searchCdnLibraries, $addCdnLibrary,
@@ -94,7 +99,7 @@ class ToolRegistry
             $getActionGuide, $listActions, $getActionCode,
             $createAction, $updateAction, $updateActionCode, $attachAction, $setActionParams, $setBlockCache, $validateActionCode, $testAction,
             $createTemplate, $getTemplateCode, $updateTemplateCode, $previewTemplate,
-            $addTemplateField, $updatePage,
+            $addTemplateField, $deleteTemplateField, $updatePage,
             $listComponents, $getComponentCode, $createComponent,
             $updateComponentCode, $previewComponent,
             $getBlockGuide, $getTemplateGuide, $getComponentGuide,
@@ -124,7 +129,7 @@ class ToolRegistry
     /**
      * Доступные инструменты канала: имя, описание, JSON-схема параметров.
      *
-     * @return array<int,array{name:string,description:string,parameters:array<string,mixed>}>
+     * @return array<int,array{name:string,description:string,parameters:array<string,mixed>,annotations?:array{destructiveHint:bool}}>
      */
     public function definitions(string $channel, ?McpScope $scope = null): array
     {
@@ -139,6 +144,8 @@ class ToolRegistry
                 'name' => $name,
                 'description' => $this->catalog->description($name),
                 'parameters' => $tool->definition(),
+                ...($channel === ToolCatalog::CHANNEL_MCP && $this->catalog->ability($name) === 'delete'
+                    ? ['annotations' => ['destructiveHint' => true]] : []),
             ];
         }
 

@@ -22,6 +22,8 @@ class Timezone
         $timezone = $this->resolveTimezone();
 
         if ($timezone && $this->isValidTimezone($timezone)) {
+            // API и планировщик сохраняют даты в исходном часовом поясе приложения.
+            config(['cms.storage_timezone' => config('cms.storage_timezone', config('app.timezone'))]);
             date_default_timezone_set($timezone);
             config(['app.timezone' => $timezone]);
         }

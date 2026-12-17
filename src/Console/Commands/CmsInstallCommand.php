@@ -4,6 +4,7 @@ namespace Templite\Cms\Console\Commands;
 
 use Illuminate\Console\Command;
 use Templite\Cms\CmsInstaller;
+use Templite\Cms\Services\ContentSecurityPolicy;
 
 /**
  * Artisan: cms:install
@@ -94,13 +95,18 @@ class CmsInstallCommand extends Command
             return true;
         });
 
-        // 8. Установить флаг APP_INSTALLED=true в .env
+        // 8. Сохранённые разрешения, включая пустой список, не заменяем.
+        if (ContentSecurityPolicy::installDefaults()) {
+            $this->info('  В CSP добавлены источники для счётчиков, Вебвизора и Google Fonts.');
+        }
+
+        // 9. Установить флаг APP_INSTALLED=true в .env
         $this->task('Установка флага APP_INSTALLED', function () {
             $this->setEnvInstalled();
             return true;
         });
 
-        // 9. Удаление install.php (безопасность — H-06)
+        // 10. Удаление install.php (безопасность — H-06)
         $this->task('Удаление install.php', function () {
             return $this->removeInstallScript();
         });

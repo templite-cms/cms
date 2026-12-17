@@ -6,6 +6,7 @@ use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Templite\Cms\Http\CmsResponse;
 use Templite\Cms\Models\CmsConfig;
+use Templite\Cms\Services\ContentSecurityPolicy;
 
 class CoreSettingsController extends Controller
 {
@@ -80,7 +81,7 @@ class CoreSettingsController extends Controller
             ]
         );
 
-        $settings = CmsConfig::orderBy('order')->get();
+        $settings = CmsConfig::where('key', '!=', ContentSecurityPolicy::KEY)->orderBy('order')->get();
 
         $grouped = $settings->groupBy('group')->map(function ($items) {
             return $items->values();
@@ -89,6 +90,8 @@ class CoreSettingsController extends Controller
         return CmsResponse::page('packages/templite/cms/resources/js/entries/core-settings.js', [
             'settings' => $settings,
             'grouped' => $grouped,
+            'csp' => ContentSecurityPolicy::settings(),
+            'canEditCsp' => auth('manager')->user()?->hasPermission('settings.edit') ?? false,
         ], ['title' => 'Настройки ядра']);
     }
 }

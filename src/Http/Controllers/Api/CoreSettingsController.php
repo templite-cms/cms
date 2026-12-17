@@ -5,6 +5,7 @@ namespace Templite\Cms\Http\Controllers\Api;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Templite\Cms\Models\CmsConfig;
+use Templite\Cms\Services\ContentSecurityPolicy;
 
 class CoreSettingsController extends Controller
 {
@@ -86,7 +87,7 @@ class CoreSettingsController extends Controller
             ]
         );
 
-        $settings = CmsConfig::orderBy('order')->get();
+        $settings = CmsConfig::where('key', '!=', ContentSecurityPolicy::KEY)->orderBy('order')->get();
 
         $grouped = $settings->groupBy('group')->map(function ($items) {
             return $items->values();
@@ -95,6 +96,7 @@ class CoreSettingsController extends Controller
         return $this->success([
             'settings' => $settings,
             'grouped' => $grouped,
+            'csp' => ContentSecurityPolicy::settings(),
         ]);
     }
 
@@ -116,8 +118,15 @@ class CoreSettingsController extends Controller
             'values' => 'required|array',
         ]);
 
+        $hasPolicy = array_key_exists(ContentSecurityPolicy::KEY, $data['values']);
+        if ($hasPolicy) {
+            ContentSecurityPolicy::save($data['values'][ContentSecurityPolicy::KEY]);
+        }
+
         foreach ($data['values'] as $key => $value) {
-            CmsConfig::setValue($key, $value);
+            if (strtolower(trim($key)) !== ContentSecurityPolicy::KEY) {
+                CmsConfig::setValue($key, $value);
+            }
         }
 
         // Страховка: сбросить кэш после массового обновления
@@ -129,6 +138,6 @@ class CoreSettingsController extends Controller
 
         $this->logAction('update', 'core_settings', null, ['keys' => array_keys($data['values'])]);
 
-        return $this->success(null, 'Настройки сохранены');
+        return $this->success($hasPolicy ? ['csp' => ContentSecurityPolicy::settings()] : null, 'Настройки сохранены');
     }
 }

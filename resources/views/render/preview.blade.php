@@ -7,7 +7,8 @@
     {!! $cdnCss ?? '' !!}
     <style>body{margin:0;padding:0;overflow:hidden} {!! $css ?? '' !!}</style>
 </head>
-<body>
+{{-- Отступы страницы под шапку и подвал не должны повторяться в каждой карточке. --}}
+<body @if(!empty($isPageBlock))style="margin:0;padding:0"@endif>
     {!! $content !!}
     {!! $cdnJs ?? '' !!}
     @if(!empty($js))

@@ -102,6 +102,7 @@ class McpGateway
             'name' => $d['name'],
             'description' => $d['description'],
             'inputSchema' => $d['parameters'],
+            'annotations' => $d['annotations'] ?? null,
             'timeout' => self::TIMEOUTS[$d['name']] ?? null,
         ], fn ($v) => $v !== null), $this->tools->definitions(ToolCatalog::CHANNEL_MCP, $scope));
     }

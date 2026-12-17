@@ -144,14 +144,16 @@ class Page extends Model implements Exportable
 
     public function scopePublished($query)
     {
+        $now = now(config('cms.storage_timezone'));
+
         return $query->where('status', 1)
-            ->where(function ($q) {
+            ->where(function ($q) use ($now) {
                 $q->whereNull('publish_at')
-                  ->orWhere('publish_at', '<=', now());
+                  ->orWhere('publish_at', '<=', $now);
             })
-            ->where(function ($q) {
+            ->where(function ($q) use ($now) {
                 $q->whereNull('unpublish_at')
-                  ->orWhere('unpublish_at', '>', now());
+                  ->orWhere('unpublish_at', '>', $now);
             });
     }
 
@@ -179,16 +181,12 @@ class Page extends Model implements Exportable
 
     public function getIsPublishedAttribute(): bool
     {
-        if ($this->status !== 1) {
-            return false;
-        }
-        if ($this->publish_at && $this->publish_at->isFuture()) {
-            return false;
-        }
-        if ($this->unpublish_at && $this->unpublish_at->isPast()) {
-            return false;
-        }
-        return true;
+        // Сравниваем в формате хранения, до преобразования дат в часовой пояс сайта.
+        $now = now(config('cms.storage_timezone'))->format($this->getDateFormat());
+        $start = $this->attributes['publish_at'] ?? null;
+        $end = $this->attributes['unpublish_at'] ?? null;
+
+        return $this->status === 1 && ($start === null || $start <= $now) && ($end === null || $end > $now);
     }
 
     public function getBreadTitleDisplayAttribute(): string

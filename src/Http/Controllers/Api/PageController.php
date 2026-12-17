@@ -347,6 +347,12 @@ class PageController extends Controller
     /** Даты и счётчик передаются отдельно только при импорте, вне входных полей HTTP-запроса. */
     private function savePage(Page $page, array $importMetadata): void
     {
+        // При ручном снятии не оставляем планировщику уже прошедший запуск.
+        // Будущая дата по-прежнему означает отложенную публикацию.
+        if ($page->exists && $page->isDirty('status') && $page->status === 0 && $page->publish_at?->lte(now())) {
+            $page->publish_at = null;
+        }
+
         foreach (['views', 'created_at', 'updated_at'] as $key) {
             if (isset($importMetadata[$key])) {
                 $page->{$key} = $importMetadata[$key];
@@ -455,7 +461,8 @@ class PageController extends Controller
             if ($page->status === $status) {
                 continue;
             }
-            $page->update(['status' => $status]);
+            $page->status = $status;
+            $this->savePage($page, []);
             $this->cacheManager->invalidatePage($page);
             $this->logAction('update_status', 'page', $page->id, ['title' => $page->title, 'status' => $status]);
         }

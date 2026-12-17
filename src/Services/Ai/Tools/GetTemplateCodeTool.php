@@ -45,7 +45,7 @@ class GetTemplateCodeTool implements Tool
             // Поля шаблона доступны в его Blade как $fields['ключ'] —
             // без списка агент их не увидит и напишет вёрстку вслепую.
             'fields' => $template->fields
-                ->map(fn ($f) => ['key' => $f->key, 'name' => $f->name, 'type' => $f->type])
+                ->map(fn ($f) => $f->only(['id', 'key', 'name', 'type', 'parent_id']))
                 ->all(),
         ], fn ($value) => $value !== null);
     }

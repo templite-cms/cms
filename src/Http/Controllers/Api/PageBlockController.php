@@ -309,10 +309,15 @@ class PageBlockController extends Controller
                 .'</div>';
         }
 
-        // Block CSS/JS
+        // В карточке нет разметки всей страницы, но нужны компоненты из обоих
+        // Blade-файлов. Собираем ссылки в том же порядке, что и PageAssetCompiler.
+        $bladeContents = [];
         $css = $this->blockRenderer->compileStyles($pb->block) ?? '';
         $js = '';
         $blockPath = $this->blockRenderer->resolveBlockPath($pb->block);
+        if ($blockPath && is_file($blockPath . '/template.blade.php')) {
+            $bladeContents[] = file_get_contents($blockPath . '/template.blade.php');
+        }
         if ($blockPath && file_exists($blockPath . '/script.js')) {
             $js = file_get_contents($blockPath . '/script.js');
         }
@@ -323,6 +328,10 @@ class PageBlockController extends Controller
         if ($page->templatePage) {
             $templateCss = $this->blockRenderer->compileTemplateStyles($page->templatePage) ?? '';
             $templateJs = $this->blockRenderer->getTemplateScript($page->templatePage) ?? '';
+            $templateFile = storage_path('cms/templates/' . basename($page->templatePage->slug) . '/template.blade.php');
+            if (is_file($templateFile)) {
+                $bladeContents[] = file_get_contents($templateFile);
+            }
         }
 
         // Библиотеки блока и шаблона — одной коллекцией: билдер сам фильтрует
@@ -339,11 +348,16 @@ class PageBlockController extends Controller
         $cdnHead = $libraryHtml['head'];
         $cdnScripts = $libraryHtml['body'];
 
-        $allCss = implode("\n", array_filter([$templateCss, $css]));
+        $componentAssets = $this->blockRenderer->collectComponentAssets(...$bladeContents);
+        $allCss = implode("\n", array_filter([$templateCss, $componentAssets['css'], $css]));
         // Тот же рантайм, что на сайте: скрипт блока получает el и ждёт готовности DOM
-        $allJs = $this->blockRenderer->previewScript([[$pb->block, $js]], $templateJs);
+        $allJs = $this->blockRenderer->previewScript(
+            [[$pb->block, $js]],
+            implode("\n", array_filter([$templateJs, $componentAssets['js']]))
+        );
 
         $html = $this->blockRenderer->renderPreviewWrapper([
+            'isPageBlock' => true,
             'cdnCss' => $cdnHead,
             'css' => $allCss,
             'content' => $blockHtml,

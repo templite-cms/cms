@@ -18,6 +18,17 @@ class PageRenderer
         protected LibraryAssetBuilder $libraryAssets,
     ) {}
 
+    /** Одна проверка для доступа по URL, черновых блоков и кнопки редактора. */
+    public function canPreviewDrafts(Request $request): bool
+    {
+        $manager = auth('manager')->user();
+        if (!$manager?->is_active || !$manager->allowsSessionIp($request->ip())) {
+            return false;
+        }
+
+        return $manager->hasTwoFactorEnabled() || app(TwoFactorService::class)->getMode() !== 'required';
+    }
+
     /**
      * Рендер полной страницы: блоки + шаблон + глобальные + меню + хлебные крошки.
      */
@@ -30,7 +41,7 @@ class PageRenderer
         $breadcrumbs = $this->breadcrumbGenerator->generate($page);
 
         // Загружаем блоки страницы с eager loading (только опубликованные для публики, + черновики для менеджера)
-        $isManager = auth('manager')->user()?->allowsSessionIp($request->ip()) ?? false;
+        $isManager = $this->canPreviewDrafts($request);
         $pageBlocks = PageBlock::where('page_id', $page->id)
             ->visible($isManager)
             ->with(['block.fields', 'block.blockActions.action', 'preset'])
@@ -213,6 +224,8 @@ class PageRenderer
         $editBtn = $this->renderEditButton($page, $request);
 
         if ($editBtn) {
+            $hoverStyle = '<style>#cms-edit-btn:hover,#cms-edit-btn:focus-visible{--cms-edit-bg:#2563eb}</style>';
+            $html = str_replace('</head>', $hoverStyle . "\n</head>", $html);
             $html = str_replace('</body>', $editBtn . "\n</body>", $html);
         }
 
@@ -227,7 +240,7 @@ class PageRenderer
         $editUrl = route('cms.pages.edit', $page->id);
 
         return <<<HTML
-        <a href="{$editUrl}" id="cms-edit-btn" style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:99999;display:inline-flex;align-items:center;gap:6px;padding:6px 16px;background:rgba(37,99,235,.9);color:#fff;font:500 13px/1 system-ui,sans-serif;border-radius:8px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.2);backdrop-filter:blur(4px);transition:background .15s" onmouseenter="this.style.background='rgba(37,99,235,1)'" onmouseleave="this.style.background='rgba(37,99,235,.9)'">
+        <a href="{$editUrl}" id="cms-edit-btn" style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:99999;display:inline-flex;align-items:center;gap:6px;padding:6px 16px;background:var(--cms-edit-bg,rgba(37,99,235,.9));color:#fff;font:500 13px/1 system-ui,sans-serif;border-radius:8px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.2);backdrop-filter:blur(4px);transition:background .15s">
             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             Редактировать
         </a>

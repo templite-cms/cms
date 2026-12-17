@@ -13,7 +13,7 @@ class ProcessScheduledPagesCommand extends Command
 
     public function handle(): int
     {
-        $now = now();
+        $now = now(config('cms.storage_timezone'));
 
         // Auto-publish: status=0, publish_at <= now
         $published = Page::where('status', 0)
@@ -21,11 +21,11 @@ class ProcessScheduledPagesCommand extends Command
             ->where('publish_at', '<=', $now)
             ->update(['status' => 1]);
 
-        // Auto-unpublish: status=1, unpublish_at <= now
+        // Срок закончился. Старая дата начала не должна запустить публикацию повторно.
         $unpublished = Page::where('status', 1)
             ->whereNotNull('unpublish_at')
             ->where('unpublish_at', '<=', $now)
-            ->update(['status' => 0, 'unpublish_at' => null]);
+            ->update(['status' => 0, 'publish_at' => null, 'unpublish_at' => null]);
 
         if ($published || $unpublished) {
             $this->info("Published: {$published}, Unpublished: {$unpublished}");

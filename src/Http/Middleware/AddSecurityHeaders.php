@@ -5,6 +5,7 @@ namespace Templite\Cms\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Templite\Cms\Services\ContentSecurityPolicy;
 
 /**
  * Middleware для добавления заголовков безопасности к публичным ответам.
@@ -12,7 +13,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Добавляет Content-Security-Policy, X-Content-Type-Options,
  * X-Frame-Options и Referrer-Policy.
  *
- * Все директивы CSP конфигурируются через config('cms.security_headers').
+ * Правила проекта дополняются источниками из настроек ядра.
  *
  * @see https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
  * @see SECURITY_REMEDIATION_TASKS.md — TASK-S13, уязвимость M-04
@@ -34,7 +35,7 @@ class AddSecurityHeaders
         }
 
         // Content-Security-Policy
-        $csp = $this->buildCsp($config['csp'] ?? []);
+        $csp = ContentSecurityPolicy::header();
         if ($csp !== '') {
             $response->headers->set('Content-Security-Policy', $csp);
         }
@@ -64,29 +65,5 @@ class AddSecurityHeaders
         }
 
         return $response;
-    }
-
-    /**
-     * Собрать строку Content-Security-Policy из массива директив.
-     *
-     * @param array<string, string> $directives Ключ — название директивы, значение — правила.
-     */
-    protected function buildCsp(array $directives): string
-    {
-        if (empty($directives)) {
-            return '';
-        }
-
-        $parts = [];
-
-        foreach ($directives as $directive => $value) {
-            if ($value === '' || $value === null) {
-                continue;
-            }
-
-            $parts[] = $directive . ' ' . $value;
-        }
-
-        return implode('; ', $parts);
     }
 }

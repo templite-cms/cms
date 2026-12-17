@@ -2,6 +2,7 @@
 
 namespace Templite\Cms\Http\Controllers\Web;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -32,13 +33,22 @@ class RenderController extends Controller
     {
         $url = '/' . ltrim($url, '/');
 
-        return $this->resolveStandard($request, $url);
+        $preview = $this->pageRenderer->canPreviewDrafts($request);
+        $pages = $preview ? Page::whereIn('status', [0, 1]) : Page::published();
+        $response = $this->resolveStandard($request, $url, $pages);
+
+        // У предпросмотра тот же URL, что у гостевой страницы.
+        if ($preview) {
+            $response->headers->set('Cache-Control', 'private, no-store');
+        }
+
+        return $response;
     }
 
     /**
      * Рендер главной страницы.
      */
-    public function home(Request $request): Response
+    public function home(Request $request): Response|RedirectResponse
     {
         return $this->page($request, '/');
     }
@@ -46,11 +56,9 @@ class RenderController extends Controller
     /**
      * Резолюция страницы: точное совпадение URL, затем handler-страница по префиксу, затем 404.
      */
-    protected function resolveStandard(Request $request, string $url): Response|RedirectResponse
+    protected function resolveStandard(Request $request, string $url, Builder $pages): Response|RedirectResponse
     {
-        $page = Page::where('url', $url)
-            ->where('status', 1)
-            ->first();
+        $page = (clone $pages)->where('url', $url)->first();
 
         // Если страница найдена и имеет handler — делегируем обработку
         if ($page && $page->handler && $this->handlerRegistry->has($page->handler)) {
@@ -63,7 +71,7 @@ class RenderController extends Controller
         }
 
         // Не нашли точное совпадение — ищем handler-страницу как prefix
-        $handlerPage = $this->findHandlerPage($url);
+        $handlerPage = $this->findHandlerPage($url, $pages);
         if ($handlerPage) {
             $path = substr($url, strlen($handlerPage->url) + 1);
             return $this->handlerRegistry->resolve($handlerPage->handler)
@@ -115,7 +123,7 @@ class RenderController extends Controller
      * Например: URL='/blog/my-article', ищем страницу с url='/blog' и handler IS NOT NULL.
      * Возвращает наиболее специфичный match (самый длинный URL).
      */
-    protected function findHandlerPage(string $url): ?Page
+    protected function findHandlerPage(string $url, Builder $pages): ?Page
     {
         $segments = explode('/', trim($url, '/'));
         if (empty($segments) || $segments[0] === '') {
@@ -129,9 +137,8 @@ class RenderController extends Controller
             $prefixes[] = $current;
         }
 
-        return Page::whereIn('url', array_reverse($prefixes))
+        return $pages->whereIn('url', array_reverse($prefixes))
             ->whereNotNull('handler')
-            ->where('status', 1)
             ->orderByRaw('LENGTH(url) DESC')
             ->first();
     }
@@ -142,9 +149,7 @@ class RenderController extends Controller
     protected function render404(Request $request, string $url): Response
     {
         // Пытаемся найти страницу 404 в CMS
-        $page404 = Page::where('alias', '404')
-            ->where('status', 1)
-            ->first();
+        $page404 = Page::published()->where('alias', '404')->first();
 
         if ($page404) {
             $html = $this->pageRenderer->render($page404, $request);

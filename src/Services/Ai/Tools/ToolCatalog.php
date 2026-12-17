@@ -31,6 +31,7 @@ final class ToolCatalog
         'create_page' => ['write', true],
         'update_page' => ['write', true],
         'add_block_to_page' => ['write', true],
+        'remove_block_from_page' => ['delete', true, [self::CHANNEL_MCP]],
         'reorder_page_blocks' => ['write', true, [self::CHANNEL_MCP]],
         'set_page_block_status' => ['write', true, [self::CHANNEL_MCP]],
         'update_block_data' => ['write', true],
@@ -43,8 +44,10 @@ final class ToolCatalog
         // Превью рендерит присланный Blade — это исполнение кода, не чтение
         'preview_block' => ['code', false],
         'create_block_type' => ['write', false],
+        'delete_block_type' => ['delete', false, [self::CHANNEL_MCP]],
         'add_block_field' => ['write', false],
         'update_block_field' => ['write', false],
+        'delete_block_field' => ['delete', false, [self::CHANNEL_MCP]],
         'update_block_code' => ['code', false],
         'restore_block_code_version' => ['code', false],
         // Пресеты
@@ -85,6 +88,7 @@ final class ToolCatalog
         'update_template_code' => ['code', false],
         'preview_template' => ['code', false],
         'add_template_field' => ['write', false],
+        'delete_template_field' => ['delete', false, [self::CHANNEL_MCP]],
         // Компоненты
         'list_components' => ['read', false],
         'get_component_code' => ['read', false],
@@ -109,6 +113,10 @@ final class ToolCatalog
 
     /** @var array<string,string> */
     private const DESCRIPTIONS = [
+        'remove_block_from_page' => 'Удалить один экземпляр блока со страницы вместе с его данными. Каталог, пресет и другие экземпляры сохраняются. Сначала вызови без confirm для проверки, затем с confirm=true для удаления.',
+        'delete_block_type' => 'Удалить блок из каталога вместе с его полями, пресетами и историей кода. Файлы на диске и категория сохраняются. Если есть экземпляры на страницах, вернётся block_in_use даже с confirm=true. Сначала вызови без confirm для проверки.',
+        'delete_block_field' => 'Удалить поле блока и все его вложенные поля из схемы. Сохранённые данные страниц и пресетов не очищаются. Сначала вызови без confirm для проверки, затем с confirm=true для удаления.',
+        'delete_template_field' => 'Удалить поле шаблона и все его вложенные поля из схемы. Значения в template_data страниц сохраняются. Сначала вызови без confirm для проверки, затем с confirm=true для удаления.',
         'list_page_types' => 'Типы страниц и ID их шаблонов для create_page и update_page. Продолжай с offset=pagination.next_offset до null.',
         'list_pages' => 'Страницы сайта (id, title, url, status) по ID. Продолжай с offset=pagination.next_offset до null.',
         'get_page_seo' => 'Прочитать seo_data, social_data и img страницы без её блоков. Полные значения не обрезаются; при открытом редакторе возвращается его снимок.',
