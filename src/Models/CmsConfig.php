@@ -12,6 +12,21 @@ class CmsConfig extends Model implements Exportable
     use HasExportable;
     protected $table = 'cms_config';
 
+    // Эти записи могут остаться до очистки базы. Исключаем их и из экспорта настроек.
+    private const RETIRED_AI = [
+        'ai.api_key', 'ai.model', 'ai.image_model', 'ai.max_steps', 'ai.max_images', 'ai.system_prompt',
+    ];
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope('currentSettings', fn ($query) => $query->whereNotIn('key', self::RETIRED_AI));
+    }
+
+    public static function retired(string $key): bool
+    {
+        return in_array(strtolower(trim($key)), self::RETIRED_AI, true);
+    }
+
     protected $fillable = [
         'key',
         'value',
@@ -70,6 +85,10 @@ class CmsConfig extends Model implements Exportable
      */
     public static function getValue(string $key, mixed $default = null): mixed
     {
+        if (static::retired($key)) {
+            return $default;
+        }
+
         $all = static::loadAll();
 
         if (!isset($all[$key]) || $all[$key]['value'] === null) {
@@ -147,6 +166,10 @@ class CmsConfig extends Model implements Exportable
 
     public static function fromImportArray(array $data, ImportContext $ctx): static
     {
+        if (static::retired($data['key'])) {
+            throw new \InvalidArgumentException('Перенос прежних настроек ассистента отключён.');
+        }
+
         return static::updateOrCreate(['key' => $data['key']], $data);
     }
 }

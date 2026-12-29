@@ -34,8 +34,12 @@ class RunAgentJob implements ShouldQueue
     /** Ход длится минутами — лимит воркера по умолчанию (60 с) убил бы его. */
     public int $timeout = 3600;
 
-    public function __construct(public readonly int $runId)
+    public function __construct(public readonly int $runId, bool $metered = false)
     {
+        if ($metered) {
+            // Отмену и потерю связи с воркером отслеживают tick и RunWatchdog.
+            $this->timeout = 0;
+        }
     }
 
     public function handle(AgentRunner $runner): void

@@ -1,0 +1,13 @@
+.ai-folio-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font: 16px/1.5 system-ui, sans-serif;
+    background: #35291f;
+    color: #fff9f1;
+    padding: 42px 6vw;
+    overflow-wrap: anywhere;
+    strong { font: bold 22px/1.2 Georgia, serif; }
+}

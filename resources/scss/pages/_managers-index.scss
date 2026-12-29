@@ -147,80 +147,89 @@
   }
 }
 
-.managers-index__permissions-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+.managers-index__grid > section:only-child {
+  grid-column: 1 / -1;
 }
 
-.managers-index__perm-group-label {
-  font-size: $font-size-xs;
-  line-height: $line-height-xs;
-  font-weight: $font-weight-semibold;
-  color: $neutral-500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-bottom: 0.375rem;
-}
-
-.managers-index__perm-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.managers-index__perm-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.25rem 0.625rem;
-  border-radius: $radius-full;
-  font-size: $font-size-xs;
-  line-height: $line-height-xs;
-  cursor: pointer;
-  user-select: none;
-  border: 1px solid $neutral-200;
-  background-color: $neutral-50;
+.managers-index__hint,
+.permissions-editor__full p {
+  display: block;
+  margin-top: 0.375rem;
   color: $neutral-600;
-  transition: color $transition-fast, background-color $transition-fast, border-color $transition-fast;
+  font-size: $font-size-xs;
+  line-height: 1.5;
+  white-space: normal;
 
-  &:hover {
-    border-color: $neutral-300;
+  .dark & { color: $neutral-300; }
+}
+
+.permissions-editor label,
+.managers-index__personal-perms-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.375rem 0;
+  font-size: $font-size-sm;
+  line-height: 1.4;
+  cursor: pointer;
+
+  input {
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.125rem;
+    flex-shrink: 0;
+    accent-color: $primary-600;
   }
 
-  .dark & {
-    background-color: $neutral-800;
-    border-color: $neutral-700;
-    color: $neutral-400;
-  }
+  &:has(:disabled) { cursor: default; }
+}
 
-  &--active {
-    background-color: $primary-50;
-    border-color: $primary-300;
-    color: $primary-700;
+.permissions-editor__filter,
+.permissions-editor__group h4 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 
-    .dark & {
-      background-color: rgba($primary-900, 0.3);
-      border-color: $primary-700;
-      color: $primary-300;
-    }
+  span {
+    font-size: $font-size-xs;
+    color: $neutral-500;
+    font-weight: $font-weight-medium;
+    .dark & { color: $neutral-300; }
   }
 }
 
-// -----------------------------------------------------------------------------
-// Screen-reader only (for hidden checkboxes)
-// -----------------------------------------------------------------------------
+.permissions-editor__filter {
+  padding: 0.625rem 0.75rem;
+  border-radius: $radius-lg;
+  border: 1px solid $neutral-300;
 
-.managers-index__sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border-width: 0;
+  .dark & { border-color: $neutral-600; }
+  &:focus-within { border-color: $primary-500; }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    font-size: $font-size-sm;
+    background: none;
+    color: inherit;
+    border: 0;
+    outline: none;
+  }
+}
+
+.permissions-editor__group,
+.permissions-editor__full {
+  padding: 0.875rem 0;
+  border-bottom: 1px solid $neutral-200;
+  .dark & { border-color: $neutral-700; }
+  &:last-child { border-bottom: none; }
+
+  h4, &.permissions-editor__full label {
+    font-size: $font-size-sm;
+    font-weight: $font-weight-semibold;
+    margin-bottom: 0.25rem;
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -552,7 +561,8 @@
 // -----------------------------------------------------------------------------
 
 .managers-index__personal-perms-toggle {
-  padding-top: 0.5rem;
+  margin-top: 0.875rem;
+  font-weight: $font-weight-semibold;
 }
 
 // -----------------------------------------------------------------------------

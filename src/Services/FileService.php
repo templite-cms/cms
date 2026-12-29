@@ -5,7 +5,10 @@ namespace Templite\Cms\Services;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use enshrined\svgSanitize\Sanitizer;
+use Illuminate\Validation\ValidationException;
+use MathiasReker\PhpSvgOptimizer\Exception\InvalidSvgException;
+use MathiasReker\PhpSvgOptimizer\RuleSet;
+use MathiasReker\PhpSvgOptimizer\SvgOptimizer;
 use Templite\Cms\Models\File;
 use Templite\Cms\Helpers\StringHelper;
 use Templite\Cms\Models\FileFolder;
@@ -19,7 +22,9 @@ class FileService
     {
         $originalName = $uploadedFile->getClientOriginalName();
         $mime = $uploadedFile->getMimeType();
-        $size = $uploadedFile->getSize();
+        $size = $this->isSvg($uploadedFile)
+            ? $this->sanitizeSvg($uploadedFile)
+            : $uploadedFile->getSize();
         $type = $this->detectType($mime);
 
         // Генерация уникального пути
@@ -32,11 +37,6 @@ class FileService
             $datePath = date('Y/m/d');
             $directory = "uploads/{$datePath}";
             $path = "{$directory}/{$fileName}";
-        }
-
-        // Санитизация SVG перед сохранением (защита от Stored XSS)
-        if ($this->isSvg($uploadedFile)) {
-            $this->sanitizeSvg($uploadedFile);
         }
 
         // Сохранение на диск
@@ -242,38 +242,29 @@ class FileService
         return $mime === 'image/svg+xml' || $extension === 'svg';
     }
 
-    /**
-     * Санитизация SVG-файла: удаление JavaScript, event-handler'ов
-     * и прочих потенциально опасных элементов (защита от Stored XSS).
-     *
-     * Перезаписывает содержимое загруженного файла очищенной версией.
-     *
-     * @throws \RuntimeException Если SVG не может быть санитизирован
-     */
-    protected function sanitizeSvg(UploadedFile $file): void
+    /** Очистить временный файл до сохранения и вернуть размер очищенной версии. */
+    protected function sanitizeSvg(UploadedFile $file): int
     {
-        if (!config('cms.sanitize_svg', true)) {
-            return;
-        }
-
         $path = $file->getRealPath();
-        $dirtySvg = file_get_contents($path);
-
-        if ($dirtySvg === false) {
-            throw new \RuntimeException('Не удалось прочитать SVG-файл для санитизации.');
+        if ($path === false || ($source = file_get_contents($path)) === false) {
+            throw new \RuntimeException('Не удалось прочитать загруженный SVG.');
         }
 
-        $sanitizer = new Sanitizer();
-
-        // Удаляем удалённые ресурсы (внешние ссылки)
-        $sanitizer->removeRemoteReferences(true);
-
-        $cleanSvg = $sanitizer->sanitize($dirtySvg);
-
-        if ($cleanSvg === false || trim($cleanSvg) === '') {
-            throw new \RuntimeException('SVG-файл не прошёл санитизацию: содержимое полностью удалено или повреждено.');
+        // Оптимизация по умолчанию не включает правила безопасности.
+        // https://github.com/MathiasReker/php-svg-optimizer#sanitizing-untrusted-svgs
+        try {
+            $clean = (new SvgOptimizer())
+                ->withRuleSets(RuleSet::Security)
+                ->optimizeString($source)
+                ->getContent();
+        } catch (InvalidSvgException $e) {
+            throw ValidationException::withMessages(['file' => 'Загрузите корректный SVG-файл.']);
         }
 
-        file_put_contents($path, $cleanSvg);
+        if (trim($clean) === '' || file_put_contents($path, $clean, LOCK_EX) !== strlen($clean)) {
+            throw new \RuntimeException('Не удалось сохранить очищенный SVG.');
+        }
+
+        return strlen($clean);
     }
 }

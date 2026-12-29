@@ -3,6 +3,7 @@
 namespace Templite\Cms\Services\Ai\Runs;
 
 use Illuminate\Support\Facades\DB;
+use Templite\Cms\Models\AiChangeSet;
 use Templite\Cms\Models\AiChatMessage;
 use Templite\Cms\Models\AiChatSession;
 use Templite\Cms\Models\AiRun;
@@ -61,11 +62,34 @@ class RunFinalizer
                 ]);
             }
 
+            if ($locked->connection_id && ($locked->context['profile'] ?? null) === 'assistant') {
+                // После закрытия хода достаточно квитанций команд. Снимок и результаты чтения больше не нужны.
+                $locked->context = array_diff_key($locked->context, ['draft' => true, 'media_links'=>true]);
+                DB::table('cms_ai_command_results')->where('run_id', $locked->id)->update(['result' => '{}']);
+            }
+            if (($locked->context['profile'] ?? null) === 'image' && ($status !== AiRun::COMPLETED || $locked->cancel_requested_at)) {
+                AiChangeSet::where('run_id', $locked->id)->where('command_id', 'image')
+                    ->update(['status' => AiChangeSet::DISCARDED, 'changes' => '[]']);
+                // Возвращаем только возможность повторно запросить цену. Автоматического запуска нет.
+                $freeRetry = ($locked->usage['charged_mu'] ?? null) === 0 && ($locked->usage['pending'] ?? true) === false
+                    && in_array($error['code'] ?? null, ['UNSAFE_OUTPUT', 'PROVIDER_FAILED', 'SERVICE_UNAVAILABLE'], true);
+                // Site offers also require the original plan's remaining budget and a settled previous attempt.
+                if ($freeRetry || isset($locked->context['site_id'])) {
+                    $offer = AiChangeSet::lockForUpdate()->find($locked->context['proposal_id']);
+                    if (($offer?->recovery['run_id'] ?? null) === $locked->id) {
+                        $offer->forceFill(['status' => AiChangeSet::PENDING, 'recovery' => null])->save();
+                    }
+                }
+            }
             $locked->update([
                 'status' => $status,
                 'finished_at' => now(),
                 'error' => $error,
             ]);
+
+            if ($locked->remote_run_id) {
+                app(\Templite\Cms\Services\Ai\Connections\RunGrants::class)->close($locked->id, $status === AiRun::COMPLETED);
+            }
 
             AiChatSession::whereKey($locked->session_id)->update(['updated_at' => now()]);
 

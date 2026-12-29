@@ -1,0 +1,1 @@
+import{h as n,r as c}from"./DateField.vue_vue_type_style_index_0_lang-DAYnEhjI.js";function i(s,u=()=>!1){const e=c(null),t=n(()=>JSON.stringify(s())),r=n(()=>u()||e.value!==null&&t.value!==e.value),a=()=>t.value;function o(l=a()){e.value=l}return{isDirty:r,snapshot:a,markSaved:o}}export{i as u};

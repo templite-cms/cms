@@ -8,7 +8,6 @@ use Illuminate\Validation\Rule;
 use Templite\Cms\Dashboard\DashboardWidgetRegistry;
 use Templite\Cms\Http\Resources\ManagerTypeResource;
 use Templite\Cms\Models\ManagerType;
-use Templite\Cms\Services\ModuleRegistry;
 
 class ManagerTypeController extends Controller
 {
@@ -21,13 +20,17 @@ class ManagerTypeController extends Controller
     /** @OA\Post(path="/manager-types", summary="Создать тип менеджера", tags={"Manager Types"}, security={{"bearerAuth":{}}}, @OA\RequestBody(required=true, @OA\JsonContent(required={"name","slug"}, @OA\Property(property="name", type="string"), @OA\Property(property="slug", type="string"), @OA\Property(property="permissions", type="array", @OA\Items(type="string")))), @OA\Response(response=201, description="Создано")) */
     public function store(Request $request): JsonResponse
     {
-        $allowedPermissions = $this->getAllowedPermissionValues();
+        $allowedPermissions = ManagerType::assignablePermissions();
 
         $data = $request->validate([
             'name' => 'required|string|max:255', 'slug' => 'required|string|max:255|unique:manager_types',
-            'permissions' => 'nullable|array',
+            'permissions' => 'nullable|array|list',
             'permissions.*' => ['string', Rule::in($allowedPermissions)],
         ] + $this->dashboardRules());
+
+        if ($request->user()->getExceedingPermissions($data['permissions'] ?? [])) {
+            return $this->error('Нельзя назначить права, которых у вас нет.', 403);
+        }
 
         if (array_key_exists('dashboard', $data)) {
             $data['dashboard'] = $this->normalizeDashboard($data['dashboard']);
@@ -50,16 +53,29 @@ class ManagerTypeController extends Controller
     public function update(Request $request, int $id): JsonResponse
     {
         $type = ManagerType::findOrFail($id);
-        $allowedPermissions = $this->getAllowedPermissionValues();
+        if (auth()->user()->getExceedingPermissions($type->permissions ?? [])) {
+            return $this->error('Недостаточно прав для изменения этого типа.', 403);
+        }
+        $allowedPermissions = [...ManagerType::assignablePermissions(), ...($type->permissions ?? [])];
 
         $data = $request->validate([
             'name' => 'sometimes|string|max:255', 'slug' => 'sometimes|string|max:255|unique:manager_types,slug,' . $id,
-            'permissions' => 'nullable|array',
+            'permissions' => 'nullable|array|list',
             'permissions.*' => ['string', Rule::in($allowedPermissions)],
         ] + $this->dashboardRules());
 
+        if ($request->user()->getExceedingPermissions($data['permissions'] ?? [])) {
+            return $this->error('Нельзя назначить права, которых у вас нет.', 403);
+        }
+
         if (array_key_exists('dashboard', $data)) {
             $data['dashboard'] = $this->normalizeDashboard($data['dashboard']);
+        }
+
+        $actor = $request->user();
+        if ($actor->type_id === $type->id && !$actor->use_personal_permissions && $actor->isAdmin()
+            && array_key_exists('permissions', $data) && !in_array('*', $data['permissions'] ?? [], true)) {
+            return $this->error('Нельзя отключить свой полный доступ через тип менеджера.', 403);
         }
 
         $type->update($data);
@@ -94,33 +110,17 @@ class ManagerTypeController extends Controller
         ], $dashboard);
     }
 
-    /**
-     * Получить полный список допустимых значений permissions для валидации.
-     *
-     * @return array Плоский массив допустимых permission-строк, включая '*'
-     */
-    private function getAllowedPermissionValues(): array
-    {
-        try {
-            $registry = app(ModuleRegistry::class);
-            $permissions = $registry->getPermissionKeys();
-        } catch (\Throwable) {
-            $permissions = [];
-        }
-
-        if (empty($permissions)) {
-            $permissions = config('cms.permissions', []);
-        }
-
-        $permissions[] = '*';
-
-        return array_unique($permissions);
-    }
-
     /** @OA\Delete(path="/manager-types/{id}", summary="Удалить тип менеджера", tags={"Manager Types"}, security={{"bearerAuth":{}}}, @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")), @OA\Response(response=200, description="Удалено")) */
     public function destroy(int $id): JsonResponse
     {
         $type = ManagerType::findOrFail($id);
+        if (auth()->user()->getExceedingPermissions($type->permissions ?? [])) {
+            return $this->error('Недостаточно прав для изменения этого типа.', 403);
+        }
+        if ($type->managers()->exists()) {
+            return $this->error('Сначала назначьте менеджерам другой тип.', 422);
+        }
+
         $name = $type->name;
         $type->delete();
 

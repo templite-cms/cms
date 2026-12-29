@@ -25,7 +25,7 @@ class AiUsageWidget implements DashboardWidget
 
     public function description(): string
     {
-        return 'Запуски ассистента и расход за 30 дней, активные MCP-токены';
+        return 'Мои задачи Templite AI и расход за 30 дней, активные MCP-токены';
     }
 
     public function permission(): ?string
@@ -45,21 +45,20 @@ class AiUsageWidget implements DashboardWidget
 
     public function data(Manager $manager, array $query = []): array
     {
-        $tokens = 0;
-        $cost = 0.0;
+        $charged = 0;
+        $pending = 0;
         $runs = 0;
 
-        // usage — JSON с разным набором полей у провайдеров: суммируем в PHP,
-        // а не SQL-функциями конкретной СУБД
-        AiRun::where('created_at', '>=', now()->subDays(self::DAYS))
-            ->select(['id', 'usage'])
-            ->chunkById(500, function ($chunk) use (&$tokens, &$cost, &$runs) {
-                foreach ($chunk as $run) {
-                    $runs++;
-                    $tokens += (int) ($run->usage['total_tokens'] ?? 0);
-                    $cost += (float) ($run->usage['cost'] ?? 0);
-                }
-            });
+        if ($manager->hasPermission('ai.use')) {
+            $history = AiRun::where('manager_id', $manager->id)->whereNotNull('connection_id')
+                ->where('created_at', '>=', now()->subDays(self::DAYS))
+                ->select(['id', 'usage'])->lazyById();
+            foreach ($history as $run) {
+                $runs++;
+                $charged += $run->usage['charged_mu'] ?? 0;
+                $pending += (int) ($run->usage['pending'] ?? false);
+            }
+        }
 
         $mcpTokens = PersonalAccessToken::query()
             ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
@@ -67,12 +66,14 @@ class AiUsageWidget implements DashboardWidget
             ->filter(fn (PersonalAccessToken $t) => McpScope::isMcpToken($t))
             ->count();
 
-        $url = Route::has('cms.ai-settings.index') ? route('cms.ai-settings.index') : null;
+        $url = $manager->hasPermission('ai.use') && Route::has('cms.ai-settings.index') ? route('cms.ai-settings.index') : null;
 
         return ['items' => [
-            ['label' => 'Запусков ассистента', 'value' => $runs, 'url' => $url, 'tone' => 'neutral'],
-            ['label' => 'Токенов', 'value' => number_format($tokens, 0, '', ' '), 'url' => $url, 'tone' => 'neutral'],
-            ['label' => 'Расход, $', 'value' => number_format($cost, 2, '.', ' '), 'url' => $url, 'tone' => 'neutral'],
+            ...($manager->hasPermission('ai.use') ? [
+                ['label' => 'Мои задачи Templite AI', 'value' => $runs, 'url' => $url, 'tone' => 'neutral'],
+                ['label' => 'Мой расход, ед.', 'value' => number_format($charged / 1000, 3, ',', ' '), 'url' => $url, 'tone' => 'neutral'],
+                ['label' => 'Ожидают сверки', 'value' => $pending, 'url' => $url, 'tone' => 'neutral'],
+            ] : []),
             ['label' => 'Активных MCP-токенов', 'value' => $mcpTokens, 'url' => $url, 'tone' => 'neutral'],
         ]];
     }

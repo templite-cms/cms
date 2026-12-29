@@ -13,6 +13,10 @@ use Templite\Cms\Models\Page;
 use Templite\Cms\Models\PageBlock;
 use Templite\Cms\Models\TemplatePage;
 use Templite\Cms\Services\ActionRunner;
+use Templite\Cms\Services\Ai\Changes\PageBlockDesign;
+use Templite\Cms\Services\Ai\Changes\PageBlockEdits;
+use Templite\Cms\Services\Ai\Changes\PageBlockRemoval;
+use Templite\Cms\Services\Ai\Gateway\AssistantProfile;
 use Templite\Cms\Services\BlockDataResolver;
 use Templite\Cms\Services\BlockRenderer;
 use Templite\Cms\Services\LibraryAssetBuilder;
@@ -141,6 +145,9 @@ class PageBlockController extends Controller
     {
         $pb = PageBlock::findOrFail($id);
         $data = $request->validate([
+            'ai_design_id' => 'sometimes|integer|min:1',
+            'ai_edit_ids' => 'sometimes|array|list|min:1|max:250',
+            'ai_edit_ids.*' => 'required|integer:strict|min:1|distinct',
             'data' => 'nullable|array',
             'action_params' => 'nullable|array',
             'status' => 'sometimes|required|string|in:published,draft,hidden',
@@ -153,19 +160,61 @@ class PageBlockController extends Controller
             ],
         ]);
 
-        if ($data !== []) {
+        $designId = $data['ai_design_id'] ?? null;
+        $editIds = $data['ai_edit_ids'] ?? [];
+        unset($data['ai_design_id'], $data['ai_edit_ids']);
+        if ($designId || $editIds) {
+            abort_unless($request->attributes->get('sanctum') && $request->hasSession()
+                && $request->user()->is(auth('manager')->user()), 403);
+        }
+        if ($designId) {
+            $pb = app(PageBlockDesign::class)->save($request->user(), $id, $designId, $data, $editIds);
+        } elseif ($editIds) {
+            $pb = DB::transaction(function () use ($request, $id, $editIds, $data) {
+                $item = PageBlock::lockForUpdate()->findOrFail($id);
+                app(PageBlockEdits::class)->checkForSave($request->user(), $item, $editIds, $data);
+                $item->update($data);
+
+                return $item;
+            });
+        } elseif ($data !== []) {
             $pb->update($data);
         }
 
         $this->cacheManager->invalidateBlock($pb);
 
-        if ($pb->wasChanged('status')) {
+        if ($designId || $pb->wasChanged('status')) {
             app(PageAssetCompiler::class)->compile(Page::findOrFail($pb->page_id));
         }
 
         $this->logAction('update_data', 'page_block', $pb->id, ['page_id' => $pb->page_id]);
 
-        return $this->success(new PageBlockResource($pb->fresh(['block', 'preset'])));
+        $with = $designId ? ['block.fields', 'block.blockActions', 'preset'] : ['block', 'preset'];
+
+        return $this->success(new PageBlockResource($pb->fresh($with)));
+    }
+
+    public function saveRemovals(Request $request, int $pageId, PageBlockRemoval $removal): JsonResponse
+    {
+        abort_unless($request->attributes->get('sanctum') && $request->hasSession()
+            && $request->user()->is(auth('manager')->user()), 403);
+        $input = $request->validate([
+            'ai_op_ids' => 'required|array|list|max:250',
+            'ai_op_ids.*' => 'required|integer:strict|min:1|distinct',
+        ]);
+        DB::transaction(function () use ($request, $removal, $input, $pageId) {
+            $items = $removal->claimForSave($request->user(), $pageId, $input['ai_op_ids']);
+            foreach ($items as $item) {
+                $this->cacheManager->invalidateBlock($item);
+                $item->delete();
+                $this->logAction('delete', 'page_block', $item->id, ['page_id' => $pageId, 'block_id' => $item->block_id]);
+            }
+            if ($items->isNotEmpty()) {
+                app(PageAssetCompiler::class)->compile(Page::findOrFail($pageId));
+            }
+        });
+
+        return $this->success(null, 'Изменения сохранены.');
     }
 
     /** @OA\Delete(path="/page-blocks/{id}", summary="Удалить блок со страницы", tags={"Page Blocks"}, security={{"bearerAuth":{}}}, @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")), @OA\Response(response=200, description="Удалено")) */
@@ -191,8 +240,23 @@ class PageBlockController extends Controller
             'items' => 'required|array',
             'items.*.id' => ['required', 'integer', 'distinct', Rule::exists('page_blocks', 'id')->where('page_id', $id)],
             'items.*.order' => 'required|integer|min:0|distinct',
+            'expected_ids' => 'sometimes|array|list',
+            'expected_ids.*' => 'integer:strict|min:1|distinct',
         ]);
-        DB::transaction(function () use ($data, $id) {
+        DB::transaction(function () use ($data, $id, $request) {
+            if (isset($data['expected_ids'])) {
+                $manager = auth('manager')->user();
+                abort_unless($manager && $request->attributes->get('sanctum') && $request->hasSession()
+                    && $request->user()->is($manager), 403);
+                $tools = app(AssistantProfile::class)->context($manager, ['page_id' => $id])['tools'];
+                abort_unless(in_array('reorder_page_blocks', $tools, true), 403);
+                $current = PageBlock::where('page_id', $id)->orderBy('order')->orderBy('id')->lockForUpdate()->pluck('id')->all();
+                $target = collect($data['items'])->sortBy('order')->pluck('id')->map(fn ($value) => (int) $value)->all();
+                $expected = $data['expected_ids'];
+                abort_if(count($target) !== count($current) || array_diff($current, $target)
+                    || ($current !== $target && array_values(array_intersect($current, $expected)) !== $expected), 409,
+                    'Порядок блоков изменился.');
+            }
             foreach ($data['items'] as $item) {
                 PageBlock::where('id', $item['id'])->where('page_id', $id)->update(['order' => $item['order']]);
             }

@@ -35,13 +35,45 @@ class UpdatePageTool implements Tool
         ];
     }
 
-    public function execute(array $args, ?EditorContext $ctx): array
+    public function execute(array $args, ?EditorContext $ctx, string $channel = ToolCatalog::CHANNEL_ASSISTANT): array
     {
         if ($denied = $this->denyWithoutPermission('pages.edit')) {
             return $denied;
         }
 
+        $args = $this->forPageChannel($args, $channel);
+
+        if ($channel === ToolCatalog::CHANNEL_ASSISTANT && $ctx?->isOpen() && $ctx->pageId === (int) ($args['page_id'] ?? 0)) {
+            return $this->proposeToEditor($args);
+        }
+
         return DB::transaction(fn () => $this->updatePage($args));
+    }
+
+    /** Only send the supplied form values, preserving the manager's unsaved edits. */
+    private function proposeToEditor(array $args): array
+    {
+        unset($args['page_id']);
+        if (! $args || array_diff_key($args, array_flip(['title', 'alias', 'img', 'seo_data', 'social_data']))) {
+            return ['error' => 'editor_fields_only', 'message' => 'В открытой форме доступны title, alias, img, seo_data и social_data.'];
+        }
+        $patch = validator($args, [
+            'title' => 'sometimes|required|string|max:255', 'alias' => 'sometimes|string|max:255',
+            'img' => 'sometimes|integer|min:1',
+            'seo_data' => 'sometimes|array:title,description,keywords',
+            'seo_data.title' => 'sometimes|string|max:255',
+            'seo_data.description' => 'sometimes|string|max:1000',
+            'seo_data.keywords' => 'sometimes|string|max:500',
+            'social_data' => 'sometimes|array:og_title,og_description,og_image',
+            'social_data.og_title' => 'sometimes|string|max:255',
+            'social_data.og_description' => 'sometimes|string|max:1000',
+            'social_data.og_image' => 'sometimes|integer|min:1',
+        ])->validate();
+
+        return [
+            'status' => 'proposed_to_editor', 'updated_fields' => array_keys($patch),
+            'editor_op' => ['op' => 'update_page', 'payload' => $patch],
+        ];
     }
 
     private function updatePage(array $args): array

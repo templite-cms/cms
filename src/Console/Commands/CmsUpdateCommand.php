@@ -3,69 +3,49 @@
 namespace Templite\Cms\Console\Commands;
 
 use Illuminate\Console\Command;
+use RuntimeException;
+use Templite\Cms\Services\CmsBuild;
+use Throwable;
 
-/**
- * Artisan: cms:update
- *
- * Обновление CMS после composer update: публикация ассетов и миграции.
- */
 class CmsUpdateCommand extends Command
 {
     protected $signature = 'cms:update
         {--skip-migrate : Не запускать миграции}';
 
-    protected $description = 'Обновление Templite CMS после composer update';
+    protected $description = 'Обновление CMS после composer update: миграции и публикация ресурсов';
 
-    public function handle(): int
+    public function handle(CmsBuild $build): int
     {
-        $this->info('');
-        $this->info('  ╔══════════════════════════════════╗');
-        $this->info('  ║   Templite CMS -- Обновление     ║');
-        $this->info('  ╚══════════════════════════════════╝');
-        $this->info('');
+        try {
+            $build->preflight();
 
-        // 1. Публикация build (dist)
-        $this->task('Публикация build', function () {
-            $this->callSilent('vendor:publish', [
-                '--tag' => 'cms-build',
-                '--force' => true,
-            ]);
-            return true;
-        });
+            if (! $this->option('skip-migrate')) {
+                $this->runStep('migrate', ['--force' => true]);
+            }
+            foreach (['cms-assets', 'cms-build'] as $tag) {
+                $this->runStep('vendor:publish', ['--tag' => $tag, '--force' => true]);
+            }
 
-        // 2. Публикация ассетов
-        $this->task('Публикация ассетов', function () {
-            $this->callSilent('vendor:publish', [
-                '--tag' => 'cms-assets',
-                '--force' => true,
-            ]);
-            return true;
-        });
+            $build->verifyPublished();
+            $removed = $build->removeObsoleteAssets();
+        } catch (Throwable $e) {
+            $this->error('Обновление прервано. '.$e->getMessage());
 
-        // 3. Миграции
-        if (!$this->option('skip-migrate')) {
-            $this->task('Запуск миграций', function () {
-                $code = $this->callSilent('migrate', ['--force' => true]);
-                return $code === 0;
-            });
+            return self::FAILURE;
         }
 
-        $this->info('');
-        $this->info('  Templite CMS успешно обновлена!');
-        $this->info('');
+        $this->info("Удалено устаревших ресурсов CMS — {$removed}.");
+        $this->info('Templite CMS успешно обновлена!');
 
         return self::SUCCESS;
     }
 
-    protected function task(string $title, callable $callback): void
+    private function runStep(string $command, array $arguments): void
     {
-        $this->output->write("  {$title}...");
-
-        try {
-            $result = $callback();
-            $this->output->writeln($result ? ' <info>OK</info>' : ' <error>FAILED</error>');
-        } catch (\Throwable $e) {
-            $this->output->writeln(' <error>ERROR: ' . $e->getMessage() . '</error>');
+        $step = $arguments['--tag'] ?? $command;
+        $this->line("Выполняется {$step}…");
+        if ($this->callSilent($command, $arguments) !== self::SUCCESS) {
+            throw new RuntimeException("Ошибка выполнения {$step}.");
         }
     }
 }

@@ -4,7 +4,6 @@ namespace Templite\Cms\Models;
 
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Laravel\Sanctum\HasApiTokens;
 use Templite\Cms\Support\IpAllowlist;
@@ -27,10 +26,10 @@ class Manager extends Authenticatable
         'avatar_id',
         'is_active',
         'allowed_ips',
-        'active_ai_key_id',
     ];
 
     protected $hidden = [
+        'active_ai_key_id',
         'password',
         'allowed_ips',
         'two_factor_secret',
@@ -100,24 +99,6 @@ class Manager extends Authenticatable
         return $this->hasMany(ManagerTrustedDevice::class);
     }
 
-    /** Ключи, которыми менеджер владеет. */
-    public function aiKeys(): HasMany
-    {
-        return $this->hasMany(AiKey::class, 'owner_manager_id');
-    }
-
-    /** Чужие ключи, к которым менеджеру выдали доступ. */
-    public function sharedAiKeys(): BelongsToMany
-    {
-        return $this->belongsToMany(AiKey::class, 'cms_ai_key_access', 'manager_id', 'key_id')
-            ->withTimestamps();
-    }
-
-    public function activeAiKey(): BelongsTo
-    {
-        return $this->belongsTo(AiKey::class, 'active_ai_key_id');
-    }
-
     // --- Methods ---
 
     public function allowsSessionIp(?string $ip): bool
@@ -139,15 +120,7 @@ class Manager extends Authenticatable
      */
     public function hasPermission(string $permission): bool
     {
-        $permissions = $this->getPermissions();
-
-        // Как Gate::before в AuthManager: '*' — всё, 'pages.*' — вся группа pages.
-        // Без этого инструменты ассистента и MCP отказывали тому, кого пускают маршруты.
-        $group = explode('.', $permission)[0];
-
-        return in_array('*', $permissions, true)
-            || in_array($group.'.*', $permissions, true)
-            || in_array($permission, $permissions, true);
+        return ManagerType::allows($this->getPermissions(), $permission);
     }
 
     /**
@@ -184,10 +157,6 @@ class Manager extends Authenticatable
             return [];
         }
 
-        $ownPermissions = $this->getPermissions();
-
-        return array_values(array_filter($permissions, function (string $perm) use ($ownPermissions) {
-            return !in_array($perm, $ownPermissions, true);
-        }));
+        return array_values(array_filter($permissions, fn (string $key) => !$this->hasPermission($key)));
     }
 }

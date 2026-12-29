@@ -81,7 +81,7 @@ class CoreSettingsController extends Controller
             ]
         );
 
-        $settings = CmsConfig::where('key', '!=', ContentSecurityPolicy::KEY)->orderBy('order')->get();
+        $settings = CmsConfig::whereNotIn('key', [ContentSecurityPolicy::KEY, 'ai.enabled'])->orderBy('order')->get();
 
         $grouped = $settings->groupBy('group')->map(function ($items) {
             return $items->values();

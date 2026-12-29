@@ -3,22 +3,30 @@
 namespace Templite\Cms\Services\Ai\Runs;
 
 use Illuminate\Support\Facades\Auth;
-use Templite\Cms\Exceptions\AiRequestException;
+use Illuminate\Support\Facades\Crypt;
 use Templite\Cms\Exceptions\RunCancelledException;
-use Templite\Cms\Exceptions\UnsupportedAiProviderException;
-use Templite\Cms\Models\AiChatSession;
-use Templite\Cms\Models\AiKey;
 use Templite\Cms\Models\AiRun;
+use Templite\Cms\Models\BlockCodeVersion;
 use Templite\Cms\Models\Manager;
 use Templite\Cms\Services\ActionChannel;
-use Templite\Cms\Services\Ai\AiSettingsService;
-use Templite\Cms\Services\Ai\Context\ContextBuilder;
-use Templite\Cms\Services\Ai\Context\ContextCompactor;
-use Templite\Cms\Services\Ai\Context\SystemPrompt;
-use Templite\Cms\Services\Ai\Context\TokenEstimator;
+use Templite\Cms\Services\Ai\Connections\ConnectionError;
+use Templite\Cms\Services\Ai\Connections\RunGrants;
 use Templite\Cms\Services\Ai\EditorContext;
-use Templite\Cms\Services\Ai\OpenRouterClient;
-use Templite\Cms\Services\Ai\Tools\GenerateImageTool;
+use Templite\Cms\Services\Ai\Changes\CodeChanges;
+use Templite\Cms\Services\Ai\Changes\PageBlockDesign;
+use Templite\Cms\Services\Ai\Changes\PageBlockRemoval;
+use Templite\Cms\Services\Ai\Changes\PageBlockEdits;
+use Templite\Cms\Services\Ai\Changes\ActionChanges;
+use Templite\Cms\Services\Ai\Changes\IsolatedTools;
+use Templite\Cms\Services\Ai\Changes\ImageReviews;
+use Templite\Cms\Services\Ai\Changes\SharedChanges;
+use Templite\Cms\Services\Ai\Changes\DesignAssets;
+use Templite\Cms\Services\Ai\Gateway\DesignCheck;
+use Templite\Cms\Services\Ai\Gateway\AssistantCatalog;
+use Templite\Cms\Services\Ai\Gateway\AssistantProfile;
+use Templite\Cms\Services\Ai\Gateway\CoffeeProfile;
+use Templite\Cms\Services\Ai\Gateway\CommandJournal;
+use Templite\Cms\Services\Ai\Gateway\GatewayRun;
 use Templite\Cms\Services\Ai\Tools\ToolRegistry;
 
 /**
@@ -28,42 +36,17 @@ use Templite\Cms\Services\Ai\Tools\ToolRegistry;
  */
 class AgentRunner
 {
-    private const MAX_RETRIES = 3;
-
-    private const RETRY_DELAYS = [2, 5, 10];
-
-    private const MAX_RETRY_DELAY = 60;
-
     /** Как часто обновлять heartbeat и проверять отмену, секунд. */
     private const TICK_INTERVAL = 3.0;
 
-    /** Сколько последних результатов инструментов не трогает сжатие внутри хода. */
-    private const KEEP_TOOL_RESULTS = 2;
-
-    private const TRIMMED_RESULT = '[результат опущен ради места — вызови инструмент повторно, если нужен]';
-
     private float $lastTick = 0.0;
-
-    /**
-     * Токены и стоимость, накопленные за ход по всем шагам модели.
-     *
-     * @var array<string,int|float>
-     */
-    private array $usage = [];
 
     public function __construct(
         private readonly ToolRegistry $tools,
-        private readonly AiSettingsService $settings,
-        private readonly SystemPrompt $systemPrompt,
-        private readonly ContextBuilder $context,
-        private readonly ContextCompactor $compactor,
-        private readonly TokenEstimator $tokens,
-        private readonly StepStreamer $streamer,
         private readonly EditorOpStore $editorOps,
         private readonly RunFinalizer $finalizer,
         private readonly AiRunDispatcher $dispatcher,
-    ) {
-    }
+    ) {}
 
     public function run(AiRun $run): void
     {
@@ -81,8 +64,6 @@ class AgentRunner
         $run->refresh();
         $sink = new DbEventSink($run->id);
         $this->lastTick = microtime(true);
-        // Раннер — сервис из контейнера и переживает ход: счёт каждого хода с нуля.
-        $this->usage = [];
         $previousGuard = Auth::getDefaultDriver();
         // Берём из контейнера на каждый ход, а не в конструкторе: раннер живёт
         // дольше задания, а ActionChannel — scoped и между заданиями пересоздаётся
@@ -90,9 +71,9 @@ class AgentRunner
         $channel->enter(ActionChannel::ASSISTANT, $run->id);
 
         try {
-            $note = $this->execute($run, $sink);
+            $this->execute($run, $sink);
             $sink->flush();
-            $this->close($run, AiRun::COMPLETED, $note);
+            $this->close($run, AiRun::COMPLETED);
         } catch (RunCancelledException) {
             // Ход мог закрыть сторож — после его done в журнал не пишем.
             if (AiRun::whereKey($run->id)->whereIn('status', AiRun::ACTIVE)->exists()) {
@@ -100,12 +81,15 @@ class AgentRunner
             }
 
             $this->close($run, AiRun::CANCELLED, ['code' => 'cancelled', 'message' => 'Остановлено.']);
-        } catch (AiRequestException $e) {
+        } catch (ConnectionError $e) {
             $sink->flush();
-            $this->close($run, AiRun::FAILED, ['code' => $e->errorCode, 'message' => $e->userMessage()]);
-        } catch (UnsupportedAiProviderException $e) {
-            $sink->flush();
-            $this->close($run, AiRun::FAILED, ['code' => 'provider_unsupported', 'message' => $e->getMessage()]);
+            $cancelled = $run->fresh()?->cancel_requested_at !== null;
+            $message = $e->getMessage();
+            if (($run->context['profile'] ?? null) === 'image' && $e->reason === 'UNSAFE_OUTPUT'
+                && ($run->usage['charged_mu'] ?? null) === 0 && ! $run->usage['pending']) {
+                $message = 'Картинка не прошла проверку. За неё ничего не списано. Можно запросить новую оценку выше в чате.';
+            }
+            $this->close($run, $cancelled ? AiRun::CANCELLED : AiRun::FAILED, ['code' => $e->reason, 'message' => $message]);
         } catch (\Throwable $e) {
             report($e);
 
@@ -120,10 +104,7 @@ class AgentRunner
             $this->close($run, AiRun::FAILED, ['code' => 'internal_error', 'message' => 'Внутренняя ошибка ассистента — подробности в журнале сервера.']);
         } finally {
             $channel->leave();
-            // Ключ не должен пережить ход: в воркере им воспользовался бы следующий.
-            GenerateImageTool::clear();
-            // Вход под автором хода тоже: воркер живёт долго, и следующее
-            // задание не должно выполняться от имени этого менеджера.
+            // Следующее задание в этом воркере может принадлежать другому менеджеру.
             Auth::guard('manager')->forgetUser();
             Auth::shouldUse($previousGuard);
         }
@@ -145,16 +126,6 @@ class AgentRunner
      */
     private function close(AiRun $run, string $status, ?array $error = null): void
     {
-        // Расход пишем до закрытия: закрытый ход клиент уже может перечитать.
-        // Сбой записи — не повод оставлять ход незакрытым.
-        if ($this->usage !== []) {
-            try {
-                $run->forceFill(['usage' => $this->usage])->saveQuietly();
-            } catch (\Throwable $e) {
-                report($e);
-            }
-        }
-
         try {
             $this->finalizer->finalize($run, $status, $error);
         } catch (\Throwable $e) {
@@ -162,126 +133,238 @@ class AgentRunner
         }
     }
 
-    /** @return array{code:string,message:string}|null пометка к успешно закрытому ходу */
-    private function execute(AiRun $run, EventSink $sink): ?array
+    private function execute(AiRun $run, EventSink $sink): void
     {
-        $session = AiChatSession::findOrFail($run->session_id);
-        $key = $session->key_id ? AiKey::find($session->key_id) : null;
-
-        if (! $key) {
-            throw new AiRequestException('no_key', 'Ключ диалога не найден.');
+        // До обновления в очереди могли остаться задания без разрешения Templite AI.
+        if (! $run->connection_id || ! $run->remote_run_id) {
+            throw new ConnectionError('NEW_CHAT');
         }
 
-        $this->actAs($run);
+        $profile = $run->context['profile'] ?? null;
+        if ($profile === 'site' || ($profile === 'assistant' && ($run->context['site_outline'] ?? false))) {
+            $this->actAs($run);
+            app(GatewayRun::class)->site($run, $sink, fn (int $delay) => $this->sleep($delay, $run, $sink));
+        } elseif ($profile === 'assistant') {
+            $this->actAs($run);
+            $this->conversation($run, $sink);
+        } elseif ($profile === 'image') {
+            app(GatewayRun::class)->image($run, $sink);
+        } elseif ($profile === CoffeeProfile::SLUG) {
+            app(GatewayRun::class)->execute($run, $sink);
+        } else {
+            throw new ConnectionError('UNSUPPORTED_VERSION');
+        }
+    }
 
-        $client = OpenRouterClient::forKey($key);
-        // Модель диалога главнее модели ключа.
-        $model = $session->model ?: $key->chatModel();
-
-        GenerateImageTool::useKey($key, $session->image_model);
-        // Лимит генераций считается на один ход, а не на весь диалог.
-        GenerateImageTool::resetCounter();
-
-        $ctx = EditorContext::fromRequest($run->context);
-        $schemas = $this->tools->schemas();
-        $window = OpenRouterClient::catalog()->contextLength($model) ?? RunSettings::defaultContextLength();
-
-        $this->compactBeforeTurn($run, $session, $client, $model, $ctx, $schemas, $window, $sink);
-
-        $history = $this->context->history($session, $run->message_id);
+    private function conversation(AiRun $run, EventSink $sink): void
+    {
+        $profile = app(AssistantProfile::class);
+        $gateway = app(GatewayRun::class);
+        $history = $profile->history($run);
         $turn = [];
-        $overflowHandled = false;
-        $maxSteps = $key->stepLimit();
+        $editor = $run->context['editor'];
+        $draft = isset($run->context['draft'])
+            ? json_decode(Crypt::decryptString($run->context['draft']), true, flags: JSON_THROW_ON_ERROR)
+            : [];
+        $ctx = EditorContext::fromRequest($editor + $draft);
 
-        for ($step = 0; $step < $maxSteps; $step++) {
+        $sequence = 0;
+        $step = 1;
+        $repair = false;
+        $waits = 0;
+        while (true) {
             $this->tick($run, $sink, force: true);
-
-            $system = $this->systemPrompt->build($this->settings->systemPrompt(), $ctx, $session->summary);
-            $turn = $this->fitTurn($session, $system, $history, $turn, $schemas, $window);
-
-            $payload = [
-                'model' => $model,
-                'messages' => array_merge([['role' => 'system', 'content' => $system]], $history, $turn),
-                'tools' => $schemas,
-                'tool_choice' => 'auto',
-                'max_tokens' => RunSettings::maxTokens(),
-                'usage' => ['include' => true],
-            ];
-
             try {
-                $result = $this->streamWithRetries($client, $payload, $run, $sink);
-            } catch (AiRequestException $e) {
-                if ($e->errorCode !== 'context_overflow' || $overflowHandled) {
+                $result = $gateway->chat($run, $sink, $history, $turn, $step, $repair);
+            } catch (ConnectionError $e) {
+                if ($e->reason === 'INVALID_TOOL_ARGUMENTS' && ! $repair) {
+                    // Предыдущая попытка закрыта без команд и списания. Исправление — новый шаг.
+                    $repair = true;
+                    $step++;
+
+                    continue;
+                }
+                if ($e->retryAfter === null) {
                     throw $e;
                 }
-
-                // Оценка размера промахнулась — жмём жёстче и повторяем шаг один раз.
-                $overflowHandled = true;
-                $sink->emit('retrying', ['attempt' => 1, 'delay' => 0, 'reset_step' => true, 'message' => 'Контекст переполнен — сжимаю историю.']);
-
-                // Как в compactBeforeTurn: сжатие долгое — признак жизни до и после.
-                $this->tick($run, $sink, force: true);
-
-                if ($this->tryCompact($session, $client, $model, $run->message_id, 2)) {
-                    $history = $this->context->history($session, $run->message_id);
-                    $sink->emit('compacted', []);
-                }
-
-                $this->tick($run, $sink, force: true);
-
-                $turn = $this->dropToolResults($turn, 1);
-                $step--;
+                // Шлюз отклонил запрос до допуска. Сохраняем ID шага и запроса.
+                $sink->emit('retrying', [
+                    'attempt' => ++$waits, 'delay' => $e->retryAfter, 'reset_step' => false,
+                    'message' => 'Ожидаю следующего вызова модели.',
+                ]);
+                $this->sleep($e->retryAfter, $run, $sink);
 
                 continue;
             }
-
-            $this->tokens->calibrate($session, $payload, $result->usage);
-            $this->addUsage($result->usage);
-
+            $repair = false;
+            $waits = 0;
+            $step++;
+            $this->tick($run, $sink, force: true);
             if ($result->toolCalls === []) {
-                if ($result->finishReason === 'length') {
-                    $sink->emit('truncated', []);
-                }
+                $this->finishStep($result, $sink);
 
-                // Шаг без инструментов — последний: его текст и есть ответ.
+                return;
+            }
+
+            $first = $result->toolCalls[0];
+            if ($first['function']['name'] === AssistantCatalog::REMOVE) {
+                $outcome = app(CommandJournal::class)->assistant($run, ++$sequence, $first, function () use ($profile, $first, $ctx, $run, $sink) {
+                    app(RunGrants::class)->forAction($run->id, $profile->canAccess(...));
+                    $args = json_decode($first['function']['arguments'], true, flags: JSON_THROW_ON_ERROR);
+                    $op = app(PageBlockRemoval::class)->operation($run, $ctx, $args);
+                    if (! $op) {
+                        return ['count' => 0];
+                    }
+                    $event = $this->editorOp(['status' => 'proposed_to_editor', 'editor_op' => $op], $ctx, $run);
+                    $sink->emit('editor_op', $event);
+
+                    return ['op_id' => $event['op_id'], 'count' => count($op['payload']['page_block_ids'])];
+                });
+                $sink->emit('delta', ['text' => $outcome['count']
+                    ? 'Передал в редактор удаление блоков ('.$outcome['count'].'). До сохранения страницы правку можно отменить.'
+                    : 'На странице нет блоков, которые нужно удалить.']);
                 $sink->emit('step_end', ['has_tools' => false]);
 
-                return null;
+                return;
             }
 
-            $turn[] = ['role' => 'assistant', 'content' => $result->text, 'tool_calls' => $result->toolCalls];
+            if ($first['function']['name'] === AssistantCatalog::DESIGN) {
+                [$first, $summary] = app(DesignCheck::class)->inspect($run, $sink, end($history), $first, $step);
+                $this->tick($run, $sink, force: true);
+                app(CommandJournal::class)->assistant($run, ++$sequence, $first, function () use ($profile, $first, $ctx, $run, $sink) {
+                    $manager = app(RunGrants::class)->forAction($run->id, $profile->canAccess(...));
+                    Auth::guard('manager')->setUser($manager);
+                    $args = json_decode($first['function']['arguments'], true, flags: JSON_THROW_ON_ERROR);
+                    $op = app(PageBlockDesign::class)->operation($manager, $run, $args);
+                    $event = $this->editorOp(['status' => 'proposed_to_editor', 'editor_op' => $op], $ctx, $run);
+                    $sink->emit('editor_op', $event);
+
+                    return ['op_id' => $event['op_id']];
+                });
+                $sink->emit('delta', ['text' => trim($summary.' Передал новое оформление блока в редактор страницы.')]);
+                $sink->emit('step_end', ['has_tools' => false]);
+
+                return;
+            }
+
+            $image = $first['function']['name'] === 'generate_image';
+            if ($image || in_array($first['function']['name'], AssistantCatalog::REVIEW, true)) {
+                app(CommandJournal::class)->assistant($run, ++$sequence, $first, function () use ($profile, $first, $run, $sink) {
+                    $manager = app(RunGrants::class)->forAction($run->id, $profile->canAccess(...));
+                    $handler = $first['function']['name'] === 'generate_image' ? ImageReviews::class : SharedChanges::class;
+                    $proposal = app($handler)->record($manager, $run, $first);
+                    $sink->emit('proposal', $proposal);
+
+                    return $proposal;
+                });
+                $sink->emit('delta', ['text' => $image ? 'Проверьте описание и стоимость генерации.' : 'Подготовил изменение общих данных. Проверьте его перед сохранением.']);
+                $sink->emit('step_end', ['has_tools' => false]);
+
+                return;
+            }
+
+            // Shared code outside the page editor still goes through review.
+            if (isset(AssistantCatalog::PROPOSALS[$first['function']['name']])) {
+                app(CommandJournal::class)->assistant($run, ++$sequence, $first, function () use ($profile, $first, $run, $sink) {
+                    $manager = app(RunGrants::class)->forAction($run->id, $profile->canAccess(...));
+                    $proposal = app(CodeChanges::class)->record($manager, $run, $first);
+                    $sink->emit('proposal', $proposal);
+
+                    return $proposal;
+                });
+                $sink->emit('delta', ['text' => 'Подготовил изменения кода. Проверьте их перед применением.']);
+                $sink->emit('step_end', ['has_tools' => false]);
+
+                return;
+            }
 
             foreach ($result->toolCalls as $call) {
-                $turn[] = $this->callTool($call, $result->finishReason, $ctx, $run, $sink);
-                $this->tick($run, $sink);
-            }
+                $this->tick($run, $sink, force: true);
+                $turn[] = app(CommandJournal::class)->assistant($run, ++$sequence, $call, function () use ($profile, $call, $ctx, $run, $sink) {
+                    $manager = app(RunGrants::class)->forAction($run->id, $profile->canAccess(...));
+                    Auth::guard('manager')->setUser($manager);
+                    $name = $call['function']['name'];
+                    $args = json_decode($call['function']['arguments'], true, flags: JSON_THROW_ON_ERROR);
+                    if (in_array($name, [...AssistantCatalog::PREVIEW, 'test_action'], true)) {
+                        $sink->emit('tool_call', ['name' => $name, 'args' => []]);
+                        $isolation = app(IsolatedTools::class);
+                        $data = $name === 'test_action' ? $isolation->testAction($args, $ctx) : $isolation->preview($manager, $name, $args, $ctx);
+                        $sink->emit('tool_result', ['name' => $name, 'summary' => isset($data['error']) ? 'Проверка не прошла' : 'Проверено в изоляции']);
 
-            // Шаг закрыт вместе со своими инструментами.
+                        return $profile->feedback($call, json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+                    }
+                    if ($name === 'list_block_versions') {
+                        $versions = BlockCodeVersion::where('block_id', $args['block_id'])->latest('id')
+                            ->offset($args['offset'] ?? 0)->limit(min($args['limit'] ?? 10, 30))
+                            ->get(['id', 'created_at', 'source']);
+
+                        return $profile->feedback($call, json_encode(['versions' => $versions], JSON_THROW_ON_ERROR));
+                    }
+                    if ($name === AssistantCatalog::GROUP) {
+                        $names = array_values(array_intersect(AssistantCatalog::GROUPS[$args['group']], $run->context['tools']));
+
+                        return $profile->feedback($call, json_encode(['available' => $names], JSON_THROW_ON_ERROR));
+                    }
+                    if (in_array($name, AssistantCatalog::EDITOR, true)) {
+                        $sink->emit('tool_call', ['name' => $name, 'args' => []]);
+                        $data = app(PageBlockEdits::class)->propose($run, $ctx, $name, $args);
+                        if (isset($data['editor_op'])) {
+                            $sink->emit('editor_op', $this->editorOp($data, $ctx, $run));
+                        }
+                        $sink->emit('tool_result', ['name' => $name, 'summary' => $this->summarize($data)]);
+
+                        return $profile->feedback($call, json_encode($data, JSON_THROW_ON_ERROR));
+                    }
+                    if ($name === AssistantCatalog::PHOTOS) {
+                        $sink->emit('tool_call', ['name' => $name, 'args' => []]);
+                        $assets = app(DesignAssets::class)->search($run, $args);
+                        $sink->emit('tool_result', ['name' => $name, 'summary' => ($assets['available'] ?? false)
+                            ? 'Подобраны фотографии' : 'Доступен локальный каталог']);
+
+                        return $profile->feedback($call, json_encode($assets, JSON_THROW_ON_ERROR));
+                    }
+                    $profile->checkWrite($name, $args, $run->context['editor']);
+                    $target = $ctx?->page || in_array($name, ['get_action_code', 'get_block_code', 'get_template_code', 'get_global_value', 'list_global_fields', 'add_block_to_page', 'update_block_data', 'apply_preset_to_block', 'update_page'], true) ? $ctx : null;
+
+                    $tool = $this->callTool($call, 'tool_calls', $target, $run, $sink);
+
+                    if ($name === 'get_page' && ($run->context['editor']['page_id'] ?? null) === $args['page_id']) {
+                        $data = json_decode($tool['content'], true);
+                        if (is_array($data) && ! isset($data['error'])) {
+                            if (in_array(AssistantCatalog::DESIGN, $run->context['tools'], true)) {
+                                $data['design'] = app(DesignAssets::class)->context($args['page_id']);
+                            }
+                            if (! isset($args['page_block_id'])) {
+                                foreach ($data['blocks'] ?? [] as $index => $block) {
+                                    $data['blocks'][$index]['original_position'] = ($args['offset'] ?? 0) + $index + 1;
+                                }
+                            }
+                            $tool['content'] = json_encode($data, JSON_THROW_ON_ERROR);
+                        }
+                    }
+
+                    return $profile->feedback($call, $tool['content']);
+                });
+                if (count($turn) > 39) {
+                    array_shift($turn);
+                }
+            }
             $sink->emit('step_end', ['has_tools' => true]);
         }
+    }
 
-        return ['code' => 'max_steps', 'message' => "Достигнут лимит шагов ({$maxSteps}). Нажмите «Продолжить», чтобы агент довёл работу."];
+    private function finishStep(StepResult $result, EventSink $sink): void
+    {
+        if ($result->finishReason === 'length') {
+            $sink->emit('truncated', []);
+        }
+        $sink->emit('step_end', ['has_tools' => false]);
     }
 
     /**
      * Инструменты проверяют права через auth() и зовут контроллеры от имени
      * пользователя. В очереди запроса нет — входим под автором хода.
      */
-    /**
-     * Прибавить расход шага к итогу хода. Считаем только числовые счётчики:
-     * вложенные детали (кэш, reasoning) у провайдеров разные и в сумме не нужны.
-     *
-     * @param  array<string,mixed>|null  $usage
-     */
-    private function addUsage(?array $usage): void
-    {
-        foreach (['prompt_tokens', 'completion_tokens', 'total_tokens', 'cost'] as $field) {
-            if (isset($usage[$field]) && is_numeric($usage[$field])) {
-                $this->usage[$field] = ($this->usage[$field] ?? 0) + $usage[$field];
-            }
-        }
-    }
-
     private function actAs(AiRun $run): void
     {
         $manager = Manager::find($run->manager_id);
@@ -292,110 +375,6 @@ class AgentRunner
 
         Auth::shouldUse('manager');
         Auth::guard('manager')->setUser($manager);
-    }
-
-    /** @param array<int,array<string,mixed>> $schemas */
-    private function compactBeforeTurn(AiRun $run, AiChatSession $session, OpenRouterClient $client, string $model, ?EditorContext $ctx, array $schemas, int $window, EventSink $sink): void
-    {
-        $system = $this->systemPrompt->build($this->settings->systemPrompt(), $ctx, $session->summary);
-        $history = $this->context->history($session, $run->message_id);
-
-        if (! $this->tokens->exceeds($session, [$system, $history, $schemas], $window)) {
-            return;
-        }
-
-        // Сжатие — отдельный запрос к модели, до двух минут: признак жизни до
-        // и после, чтобы сторож не счёл ход зависшим, и проверка отмены.
-        $this->tick($run, $sink, force: true);
-
-        if ($this->tryCompact($session, $client, $model, $run->message_id, ContextCompactor::KEEP_RECENT)) {
-            $sink->emit('compacted', []);
-        }
-
-        $this->tick($run, $sink, force: true);
-    }
-
-    /** Сжатие — оптимизация: если оно сорвалось, ход всё равно пробует уложиться. */
-    private function tryCompact(AiChatSession $session, OpenRouterClient $client, string $model, int $uptoMessageId, int $keepRecent): bool
-    {
-        try {
-            $done = $this->compactor->compact($session, $client, $model, $uptoMessageId, $keepRecent);
-        } catch (\Throwable $e) {
-            report($e);
-
-            return false;
-        }
-
-        if ($done) {
-            $session->refresh();
-        }
-
-        return $done;
-    }
-
-    /**
-     * Длинный ход с десятком инструментов переполняет окно сам: старые
-     * результаты заменяем заглушкой, последние оставляем.
-     *
-     * @param  array<int,array<string,mixed>>  $history
-     * @param  array<int,array<string,mixed>>  $turn
-     * @param  array<int,array<string,mixed>>  $schemas
-     * @return array<int,array<string,mixed>>
-     */
-    private function fitTurn(AiChatSession $session, string $system, array $history, array $turn, array $schemas, int $window): array
-    {
-        if (! $this->tokens->exceeds($session, [$system, $history, $turn, $schemas], $window)) {
-            return $turn;
-        }
-
-        return $this->dropToolResults($turn, self::KEEP_TOOL_RESULTS);
-    }
-
-    /**
-     * @param  array<int,array<string,mixed>>  $turn
-     * @return array<int,array<string,mixed>>
-     */
-    private function dropToolResults(array $turn, int $keep): array
-    {
-        $toolIndexes = array_keys(array_filter($turn, fn (array $m) => $m['role'] === 'tool'));
-
-        foreach (array_slice($toolIndexes, 0, max(0, count($toolIndexes) - $keep)) as $i) {
-            $turn[$i]['content'] = self::TRIMMED_RESULT;
-        }
-
-        return $turn;
-    }
-
-    /** @param array<string,mixed> $payload */
-    private function streamWithRetries(OpenRouterClient $client, array $payload, AiRun $run, EventSink $sink): StepResult
-    {
-        for ($attempt = 0; ; $attempt++) {
-            try {
-                return $this->streamer->stream(
-                    $client,
-                    $payload,
-                    fn (string $type, array $data) => $sink->emit($type, $data),
-                    fn () => $this->tick($run, $sink),
-                );
-            } catch (AiRequestException $e) {
-                if (! $e->retryable() || $attempt >= self::MAX_RETRIES) {
-                    throw $e;
-                }
-
-                $delay = min($e->retryAfter ?? self::RETRY_DELAYS[$attempt], self::MAX_RETRY_DELAY);
-
-                // Шаг повторяется целиком: инструменты вызываются только после
-                // потока, так что повтор ничего не задвоит.
-                $sink->emit('retrying', [
-                    'attempt' => $attempt + 1,
-                    'delay' => $delay,
-                    'reset_step' => true,
-                    'message' => $e->userMessage(),
-                ]);
-
-                $this->sleep($delay, $run, $sink);
-            }
-        }
     }
 
     private function sleep(int $seconds, AiRun $run, EventSink $sink): void
@@ -409,8 +388,7 @@ class AgentRunner
     }
 
     /**
-     * Признак жизни для сторожа и проверка отмены. Дёргается на каждом чанке
-     * потока, поэтому без force срабатывает не чаще TICK_INTERVAL.
+     * Признак жизни для сторожа и проверка отмены. Без force срабатывает не чаще TICK_INTERVAL.
      *
      * @throws RunCancelledException
      */
@@ -429,7 +407,7 @@ class AgentRunner
         // Диалог удалили вместе с ходом или ход закрыли снаружи — работать не для кого.
         // Проверка до записи: в закрытый ход журнал больше не пишем.
         if (! $state || ! $state->isActive() || $state->cancel_requested_at) {
-            throw new RunCancelledException();
+            throw new RunCancelledException;
         }
 
         $sink->flush();
@@ -454,6 +432,9 @@ class AgentRunner
                 ? ['error' => 'arguments_truncated', 'message' => 'Аргументы вызова обрезаны лимитом длины ответа — разбей правку на несколько вызовов поменьше.']
                 : ['error' => 'invalid_arguments', 'message' => 'Аргументы вызова — невалидный JSON. Повтори вызов с корректными аргументами.'];
         } else {
+            if ($name === 'validate_action_code' && ($run->context['profile'] ?? null) === 'assistant' && is_string($args['code'] ?? null)) {
+                $args['code'] = ActionChanges::document($args['code']);
+            }
             $result = $this->tools->execute($name, $args, $ctx);
         }
 
@@ -462,10 +443,6 @@ class AgentRunner
         // Только массивы: мусор от инструмента редактор всё равно не применит.
         if (is_array($result['editor_op'] ?? null)) {
             $sink->emit('editor_op', $this->editorOp($result, $ctx, $run));
-        }
-
-        if (is_array($result['image_review'] ?? null)) {
-            $sink->emit('image_review', $result['image_review']);
         }
 
         // Инструмент отдаёт либо карточку страницы (page_id, title, url), либо,

@@ -1,0 +1,26 @@
+.ai-folio-content {
+    box-sizing: border-box;
+    background: #fff9f1;
+    color: #35291f;
+    min-height: calc(100svh - 203px);
+    padding: 7vw 6vw;
+    display: grid;
+    grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+    gap: 6vw;
+    align-items: center;
+    overflow-wrap: anywhere;
+    font: 18px/1.55 system-ui, sans-serif;
+    h1 { font: normal clamp(46px, 6.4vw, 104px)/1.01 Georgia, serif; letter-spacing: -.052em; margin: 0; text-wrap: balance; }
+    p { margin: 0; }
+    .folio-section { letter-spacing: .12em; font-size: 13px; font-weight: 650; color: #8c3719; text-transform: uppercase; margin-bottom: 28px; }
+    .folio-lead { max-width: 39ch; margin-top: 32px; }
+    .folio-details { border-top: 2px solid #a64b22; padding: 24px 0; white-space: pre-line; text-wrap: pretty; font: normal clamp(22px, 2.1vw, 32px)/1.42 Georgia, serif; }
+    img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; margin-bottom: 28px; }
+    @media (max-width: 760px) {
+        grid-template-columns: minmax(0, 1fr);
+        min-height: 0;
+        padding-block: 48px;
+        gap: 36px;
+        .folio-lead { margin-top: 22px; }
+    }
+}

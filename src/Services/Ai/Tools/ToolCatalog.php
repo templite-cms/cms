@@ -63,8 +63,6 @@ final class ToolCatalog
         'upload_media_file' => ['write', true, [self::CHANNEL_MCP]],
         'create_media_folder' => ['write', true],
         'update_media_file' => ['write', true],
-        // Подтверждение сгенерированной картинки есть только в чате ассистента
-        'generate_image' => ['write', true, [self::CHANNEL_ASSISTANT]],
         // Библиотеки
         'search_cdn_libraries' => ['read', false],
         'add_cdn_library' => ['write', false],
@@ -149,7 +147,6 @@ final class ToolCatalog
         'upload_media_file' => 'Загрузить один локальный PNG, JPEG, WebP, GIF, MP4 или WebM из TEMPLITE_UPLOAD_DIR прокси в публичную медиатеку. Возвращает file_id, url и sha256. Требуется media.upload.',
         'create_media_folder' => 'Создать папку в медиабиблиотеке.',
         'update_media_file' => 'Переименовать файл, задать alt/title или переместить в другую папку.',
-        'generate_image' => 'Сгенерировать изображение по описанию и сохранить в медиабиблиотеку. Платная операция: по одному изображению за раз, без вариантов «на выбор».',
         'search_cdn_libraries' => 'Найти библиотеку в каталоге cdnjs. Без package — поиск по названию; с package — список файлов версии. Всегда смотри файлы перед добавлением, не угадывай имена. Ошибка catalog_unavailable означает, что каталог сейчас недоступен: повторять запрос с другими параметрами бессмысленно.',
         'add_cdn_library' => 'Создать библиотеку CMS из пакета cdnjs. mode=link подключает ссылками на CDN, mode=download скачивает файлы на сервер. По умолчанию link. Ошибка catalog_unavailable означает, что каталог сейчас недоступен: повторять запрос с другими параметрами бессмысленно. Созданная библиотека ни к чему не подключена — подключи её через attach_library.',
         'list_libraries' => 'Библиотеки CMS: какие есть, из каких файлов состоят и к скольким блокам и шаблонам подключены. Смотри сюда перед add_cdn_library — нужная библиотека может уже быть заведена.',
@@ -196,8 +193,12 @@ final class ToolCatalog
         return isset(self::META[$name], self::DESCRIPTIONS[$name]);
     }
 
-    public function description(string $name): string
+    public function description(string $name, string $channel = self::CHANNEL_ASSISTANT): string
     {
+        if ($name === 'create_page' && $channel === self::CHANNEL_ASSISTANT) {
+            return 'Создать черновик страницы. Типы доступны в list_page_types. Публикацию выполняет менеджер в редакторе.';
+        }
+
         return self::DESCRIPTIONS[$name] ?? $name;
     }
 

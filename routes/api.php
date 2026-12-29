@@ -1,6 +1,8 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Templite\Cms\Http\Controllers\Api\Ai\AiConnectionsController;
+use Templite\Cms\Http\Middleware\AiConnectionSession;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 use Templite\Cms\Http\Middleware\TrustSameOriginStateful;
 use Templite\Cms\Http\Controllers\Api\AuthController;
@@ -187,6 +189,7 @@ Route::prefix('api/cms')
             Route::get('/page-blocks/{id}', [PageBlockController::class, 'show'])->name('cms.api.page-blocks.show');
             Route::put('/page-blocks/{id}', [PageBlockController::class, 'update'])->name('cms.api.page-blocks.update');
             Route::delete('/page-blocks/{id}', [PageBlockController::class, 'destroy'])->name('cms.api.page-blocks.destroy');
+            Route::put('/pages/{pageId}/blocks/removals', [PageBlockController::class, 'saveRemovals'])->name('cms.api.page-blocks.removals');
             Route::put('/pages/{pageId}/blocks/reorder', [PageBlockController::class, 'reorder'])->name('cms.api.page-blocks.reorder');
             Route::put('/page-blocks/{id}/toggle-cache', [PageBlockController::class, 'toggleCache'])->name('cms.api.page-blocks.toggle-cache');
             Route::post('/page-blocks/{id}/invalidate-cache', [PageBlockController::class, 'invalidateCache'])->name('cms.api.page-blocks.invalidate-cache');
@@ -302,45 +305,67 @@ Route::prefix('api/cms')
             Route::put('/templates/{templateId}/fields/reorder', [TemplateFieldController::class, 'reorder'])->name('cms.api.template-fields.reorder');
 
             // -----------------------------------------------------------
-            // AI-ассистент CMS (глобальные настройки, ключи, доступы, чат)
+            // Templite AI (глобальные настройки, подключения, чат)
             // -----------------------------------------------------------
-            Route::middleware('can:settings.view')->group(function () {
-                Route::get('/ai/settings', [\Templite\Cms\Http\Controllers\Api\Ai\AiSettingsController::class, 'show'])->name('cms.api.ai.settings');
-            });
-            Route::middleware('can:settings.edit')->group(function () {
-                Route::put('/ai/settings', [\Templite\Cms\Http\Controllers\Api\Ai\AiSettingsController::class, 'update'])->name('cms.api.ai.settings.update');
-            });
-
             Route::middleware('can:ai.use')->group(function () {
-                Route::get('/ai/status', [\Templite\Cms\Http\Controllers\Api\Ai\AiSettingsController::class, 'status'])->name('cms.api.ai.status');
-                Route::get('/ai/models', [\Templite\Cms\Http\Controllers\Api\Ai\AiSettingsController::class, 'models'])->name('cms.api.ai.models');
-                Route::get('/ai/keys', [\Templite\Cms\Http\Controllers\Api\Ai\AiKeysController::class, 'index'])->name('cms.api.ai.keys.index');
-                Route::put('/ai/active-key', [\Templite\Cms\Http\Controllers\Api\Ai\AiKeysController::class, 'setActive'])->name('cms.api.ai.active-key');
+                Route::get('/ai/settings', [\Templite\Cms\Http\Controllers\Api\Ai\AiSettingsController::class, 'show'])
+                    ->middleware('can:settings.view')->name('cms.api.ai.settings');
+                Route::put('/ai/settings', [\Templite\Cms\Http\Controllers\Api\Ai\AiSettingsController::class, 'update'])
+                    ->middleware('can:settings.edit')->name('cms.api.ai.settings.update');
 
-                Route::post('/ai/chat', \Templite\Cms\Http\Controllers\Api\Ai\AiChatController::class)->name('cms.api.ai.chat');
+                Route::prefix('ai/templite/changes')->name('cms.api.ai.changes.')
+                    ->where(['id' => '[0-9]+', 'decision' => 'apply|discard|rebase|restore|stage'])
+                    ->group(function () {
+                        Route::get('/{id}', \Templite\Cms\Http\Controllers\Api\Ai\AiChangesController::class)->name('show');
+                        Route::post('/{id}/{decision}', \Templite\Cms\Http\Controllers\Api\Ai\AiChangesController::class)->name('decide');
+                    });
+
+                Route::get('/ai/templite/images/{id}/preview', [\Templite\Cms\Http\Controllers\Api\Ai\AiChatController::class, 'previewImage'])
+                    ->whereNumber('id')->name('cms.api.ai.templite.image.preview');
+
+                Route::prefix('ai/templite')->middleware(AiConnectionSession::class)
+                    ->controller(\Templite\Cms\Http\Controllers\Api\Ai\AiChatController::class)
+                    ->group(function () {
+                        Route::get('/sites/{id}', 'site')->whereNumber('id')->name('cms.api.ai.templite.site');
+                        Route::post('/sites/{id}/estimate', 'siteEstimate')->whereNumber('id')->name('cms.api.ai.templite.site.estimate');
+                        Route::post('/sites/{id}/start', 'siteStart')->whereNumber('id')->name('cms.api.ai.templite.site.start');
+                        Route::post('/sites/{id}/decision', 'siteDecision')->whereNumber('id')->name('cms.api.ai.templite.site.decision');
+                        Route::post('/images/{id}/estimate', 'imageEstimate')->whereNumber('id')->name('cms.api.ai.templite.image.estimate');
+                        Route::post('/images/{id}/generate', 'image')->whereNumber('id')->name('cms.api.ai.templite.image.generate');
+                        Route::post('/images/{id}/decision', 'decideImage')->whereNumber('id')->name('cms.api.ai.templite.image.decision');
+                        Route::post('/plan', 'project')->name('cms.api.ai.templite.plan');
+                        Route::post('/estimate', 'estimate')->name('cms.api.ai.templite.estimate');
+                        Route::post('/message', 'message')->name('cms.api.ai.templite.message');
+                        Route::post('/chat', 'generate')->name('cms.api.ai.templite.chat');
+                    });
+
+                Route::prefix('ai/connections')->name('cms.api.ai.connections.')
+                    ->middleware(AiConnectionSession::class)->controller(AiConnectionsController::class)
+                    ->where(['id' => '[A-Za-z0-9_-]{1,64}', 'managerId' => '[0-9]+'])
+                    ->group(function () {
+                        Route::get('/', 'index')->name('index');
+                        Route::post('/start', 'start')->middleware('throttle:6,1')->name('start');
+                        Route::post('/verify', 'verify')->middleware('throttle:10,1')->name('verify');
+                        Route::post('/logout', 'logout')->name('logout');
+                        Route::get('/{id}', 'show')->name('show');
+                        Route::post('/{id}/activate', 'activate')->name('activate');
+                        Route::post('/{id}/select', 'select')->name('select');
+                        Route::post('/{id}/revoke', 'revoke')->name('revoke');
+                        Route::middleware('can:ai.connections.manage')->group(function () {
+                            Route::get('/{id}/access', 'access')->name('access');
+                            Route::put('/{id}/access/{managerId}', 'grant')->name('grant');
+                            Route::delete('/{id}/access/{managerId}', 'remove')->name('remove');
+                        });
+                    });
+
                 Route::get('/ai/sessions', [\Templite\Cms\Http\Controllers\Api\Ai\AiSessionsController::class, 'index'])->name('cms.api.ai.sessions.index');
-                Route::post('/ai/sessions', [\Templite\Cms\Http\Controllers\Api\Ai\AiSessionsController::class, 'store'])->name('cms.api.ai.sessions.store');
                 Route::get('/ai/sessions/{id}', [\Templite\Cms\Http\Controllers\Api\Ai\AiSessionsController::class, 'show'])->name('cms.api.ai.sessions.show');
-                Route::put('/ai/sessions/{id}', [\Templite\Cms\Http\Controllers\Api\Ai\AiSessionsController::class, 'update'])->name('cms.api.ai.sessions.update');
                 Route::delete('/ai/sessions/{id}', [\Templite\Cms\Http\Controllers\Api\Ai\AiSessionsController::class, 'destroy'])->name('cms.api.ai.sessions.destroy');
-                Route::post('/ai/images/{id}/approve', [\Templite\Cms\Http\Controllers\Api\Ai\AiImagesController::class, 'approve'])->name('cms.api.ai.images.approve');
-                Route::delete('/ai/images/{id}', [\Templite\Cms\Http\Controllers\Api\Ai\AiImagesController::class, 'reject'])->name('cms.api.ai.images.reject');
                 Route::get('/ai/runs/{id}/events', [\Templite\Cms\Http\Controllers\Api\Ai\AiRunsController::class, 'events'])->name('cms.api.ai.runs.events');
                 Route::post('/ai/runs/{id}/cancel', [\Templite\Cms\Http\Controllers\Api\Ai\AiRunsController::class, 'cancel'])->name('cms.api.ai.runs.cancel');
                 Route::delete('/ai/runs/{id}', [\Templite\Cms\Http\Controllers\Api\Ai\AiRunsController::class, 'destroy'])->name('cms.api.ai.runs.destroy');
                 Route::get('/ai/editor-ops', [\Templite\Cms\Http\Controllers\Api\Ai\AiEditorOpsController::class, 'index'])->name('cms.api.ai.editor-ops.index');
                 Route::post('/ai/editor-ops/{id}/claim', [\Templite\Cms\Http\Controllers\Api\Ai\AiEditorOpsController::class, 'claim'])->name('cms.api.ai.editor-ops.claim');
-            });
-
-            // Правка и раздача ключа проверяются по владельцу внутри контроллера.
-            Route::middleware('can:ai.keys.manage')->group(function () {
-                Route::post('/ai/keys', [\Templite\Cms\Http\Controllers\Api\Ai\AiKeysController::class, 'store'])->name('cms.api.ai.keys.store');
-                Route::put('/ai/keys/{id}', [\Templite\Cms\Http\Controllers\Api\Ai\AiKeysController::class, 'update'])->name('cms.api.ai.keys.update');
-                Route::delete('/ai/keys/{id}', [\Templite\Cms\Http\Controllers\Api\Ai\AiKeysController::class, 'destroy'])->name('cms.api.ai.keys.destroy');
-                Route::get('/ai/keys/{id}/access', [\Templite\Cms\Http\Controllers\Api\Ai\AiKeysController::class, 'access'])->name('cms.api.ai.keys.access');
-                Route::post('/ai/keys/{id}/access', [\Templite\Cms\Http\Controllers\Api\Ai\AiKeysController::class, 'grant'])->name('cms.api.ai.keys.access.grant');
-                Route::delete('/ai/keys/{id}/access/{managerId}', [\Templite\Cms\Http\Controllers\Api\Ai\AiKeysController::class, 'revoke'])->name('cms.api.ai.keys.access.revoke');
-                Route::get('/ai/managers', [\Templite\Cms\Http\Controllers\Api\Ai\AiKeysController::class, 'managers'])->name('cms.api.ai.managers');
             });
 
             // -----------------------------------------------------------
@@ -484,17 +509,15 @@ Route::prefix('api/cms')
             });
 
             // -----------------------------------------------------------
-            // Manager Types (Типы менеджеров — требует permission managers.*)
+            // Manager Types (Типы менеджеров)
             // -----------------------------------------------------------
-            Route::middleware('can:managers.view')->group(function () {
+            Route::middleware('can:manager_types.view')->group(function () {
                 Route::get('/manager-types', [ManagerTypeController::class, 'index'])->name('cms.api.manager-types.index');
                 Route::get('/manager-types/{id}', [ManagerTypeController::class, 'show'])->name('cms.api.manager-types.show');
             });
-            Route::middleware('can:managers.edit')->group(function () {
-                Route::post('/manager-types', [ManagerTypeController::class, 'store'])->name('cms.api.manager-types.store');
-                Route::put('/manager-types/{id}', [ManagerTypeController::class, 'update'])->name('cms.api.manager-types.update');
-                Route::delete('/manager-types/{id}', [ManagerTypeController::class, 'destroy'])->name('cms.api.manager-types.destroy');
-            });
+            Route::post('/manager-types', [ManagerTypeController::class, 'store'])->middleware('can:manager_types.create')->name('cms.api.manager-types.store');
+            Route::put('/manager-types/{id}', [ManagerTypeController::class, 'update'])->middleware('can:manager_types.edit')->name('cms.api.manager-types.update');
+            Route::delete('/manager-types/{id}', [ManagerTypeController::class, 'destroy'])->middleware('can:manager_types.delete')->name('cms.api.manager-types.destroy');
 
             // -----------------------------------------------------------
             // Logs (Логи действий)

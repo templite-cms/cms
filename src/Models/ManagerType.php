@@ -4,6 +4,7 @@ namespace Templite\Cms\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Templite\Cms\Services\ModuleRegistry;
 
 class ManagerType extends Model
 {
@@ -33,8 +34,24 @@ class ManagerType extends Model
      */
     public function hasPermission(string $permission): bool
     {
-        $permissions = $this->permissions ?? [];
-        return in_array($permission, $permissions) || in_array('*', $permissions);
+        return self::allows($this->permissions ?? [], $permission);
+    }
+
+    public static function allows(array $grants, string $permission): bool
+    {
+        $group = explode('.', $permission, 2)[0];
+
+        return in_array('*', $grants, true)
+            || in_array($group.'.*', $grants, true)
+            || in_array($permission, $grants, true);
+    }
+
+    public static function assignablePermissions(): array
+    {
+        $keys = self::getAvailablePermissions() ?: config('cms.permissions', []);
+        $groups = array_map(fn (string $key) => explode('.', $key, 2)[0].'.*', $keys);
+
+        return array_unique(['*', ...$keys, ...$groups]);
     }
 
     /**
@@ -42,7 +59,7 @@ class ManagerType extends Model
      */
     public static function getAvailablePermissions(): array
     {
-        return app(\Templite\Cms\Services\ModuleRegistry::class)->getPermissionKeys();
+        return app(ModuleRegistry::class)->getPermissionKeys();
     }
 
     /**
@@ -50,6 +67,6 @@ class ManagerType extends Model
      */
     public static function getAvailablePermissionsGrouped(): array
     {
-        return app(\Templite\Cms\Services\ModuleRegistry::class)->getPermissionsGrouped();
+        return app(ModuleRegistry::class)->getPermissionsGrouped();
     }
 }

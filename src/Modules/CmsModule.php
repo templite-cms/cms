@@ -52,7 +52,7 @@ class CmsModule extends AbstractModule
                 'items' => [
                     ['label' => 'Ядро', 'route' => 'cms.core-settings.index', 'icon' => 'cpu', 'permission' => 'settings.view', 'position' => 10],
                     ['label' => 'AI-ассистент', 'route' => 'cms.ai-settings.index', 'icon' => 'bot', 'permission' => 'ai.use', 'position' => 15],
-                    ['label' => 'Менеджеры', 'route' => 'cms.managers.index', 'icon' => 'users', 'permission' => 'managers.view', 'position' => 20],
+                    ['label' => 'Менеджеры', 'route' => 'cms.managers.index', 'icon' => 'users', 'permission' => ['managers.view', 'manager_types.view'], 'position' => 20],
                     ['label' => 'Импорт / Экспорт', 'route' => 'cms.export-import.index', 'icon' => 'arrow-left-right', 'permission' => 'settings.edit', 'position' => 30],
                     ['label' => 'Логи', 'route' => 'cms.logs.index', 'icon' => 'scroll-text', 'permission' => 'logs.view', 'position' => 40],
                 ],
@@ -107,8 +107,10 @@ class CmsModule extends AbstractModule
             // Настройки
             'settings.view' => 'Просмотр настроек',
             'settings.edit' => 'Редактирование настроек',
+            'ai.connections.manage' => 'Управление общими подключениями Templite AI',
             'ai.use' => 'Использование AI-ассистента',
-            'ai.keys.manage' => 'Управление своими AI-ключами',
+            'ai.publish_site' => 'Подтверждение публикации сайта из плана AI',
+            'ai.apply_code' => 'Применение и восстановление кода из предложений AI',
             'mcp.use' => 'Доступ через MCP (внешние AI-клиенты)',
             'managers.view' => 'Просмотр менеджеров',
             'managers.create' => 'Создание менеджеров',

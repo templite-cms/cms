@@ -7,6 +7,8 @@ use Templite\Cms\Services\Mcp\McpScope;
 
 class ToolRegistry
 {
+    private const STRUCTURE_FIRST = ['get_page' => 'with_data', 'list_global_fields' => 'with_values'];
+
     /** @var array<string,Tool> */
     private array $tools = [];
 
@@ -41,7 +43,6 @@ class ToolRegistry
         UploadMediaFileTool $uploadMediaFile,
         CreateMediaFolderTool $createMediaFolder,
         UpdateMediaFileTool $updateMediaFile,
-        GenerateImageTool $generateImage,
         SearchCdnLibrariesTool $searchCdnLibraries,
         AddCdnLibraryTool $addCdnLibrary,
         ListLibrariesTool $listLibraries,
@@ -94,7 +95,7 @@ class ToolRegistry
             $getCodeFiles, $uploadCodeFiles, $getBlockCode, $previewBlock, $createBlockType, $deleteBlockType,
             $addBlockField, $updateBlockField, $deleteBlockField, $updateBlockCode, $restoreBlockCodeVersion,
             $listMedia, $listMediaFolders, $uploadMediaFromUrl, $uploadMediaFile,
-            $createMediaFolder, $updateMediaFile, $generateImage,
+            $createMediaFolder, $updateMediaFile,
             $searchCdnLibraries, $addCdnLibrary,
             $listLibraries, $listTemplates, $attachLibrary,
             $getActionGuide, $listActions, $getActionCode,
@@ -141,10 +142,20 @@ class ToolRegistry
                 continue;
             }
 
+            $parameters = $tool->definition();
+            if ($channel === ToolCatalog::CHANNEL_ASSISTANT && isset(self::STRUCTURE_FIRST[$name])) {
+                $parameters['properties'][self::STRUCTURE_FIRST[$name]] = [
+                    'type' => 'boolean', 'default' => false,
+                    'description' => 'По умолчанию только структура. Запрашивай значения явно, если они нужны для задачи.',
+                ];
+            }
+            if ($tool instanceof CreatePageTool || $tool instanceof UpdatePageTool) {
+                $parameters['properties'] = $tool->forPageChannel($parameters['properties'], $channel);
+            }
             $result[] = [
                 'name' => $name,
-                'description' => $this->catalog->description($name),
-                'parameters' => $tool->definition(),
+                'description' => $this->catalog->description($name, $channel),
+                'parameters' => $parameters,
                 ...($channel === ToolCatalog::CHANNEL_MCP && $this->catalog->ability($name) === 'delete'
                     ? ['annotations' => ['destructiveHint' => true]] : []),
             ];
@@ -184,7 +195,16 @@ class ToolRegistry
         }
 
         try {
-            return $this->tools[$name]->execute($args, $ctx);
+            $tool = $this->tools[$name];
+            if ($channel === ToolCatalog::CHANNEL_ASSISTANT && isset(self::STRUCTURE_FIRST[$name])) {
+                $field = self::STRUCTURE_FIRST[$name];
+                $args[$field] = ($args[$field] ?? false) === true;
+            }
+            if ($tool instanceof CreatePageTool || $tool instanceof UpdatePageTool) {
+                return $tool->execute($args, $ctx, $channel);
+            }
+
+            return $tool->execute($args, $ctx);
         } catch (\Illuminate\Validation\ValidationException $e) {
             // Аргументы не прошли валидацию модели/контроллера — агент может исправиться.
             return ['error' => 'validation_failed', 'tool' => $name, 'details' => $e->errors()];

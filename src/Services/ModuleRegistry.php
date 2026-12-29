@@ -271,10 +271,16 @@ class ModuleRegistry
     /**
      * Проверить, есть ли у пользователя право.
      */
-    private function userCan(object $user, string $permission): bool
+    private function userCan(object $user, string|array $permission): bool
     {
         if (method_exists($user, 'hasPermission')) {
-            return $user->hasPermission($permission);
+            foreach ((array) $permission as $key) {
+                if ($user->hasPermission($key)) {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         return true;

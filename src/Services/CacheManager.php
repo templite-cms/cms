@@ -52,7 +52,15 @@ class CacheManager
     public function invalidateBlock(PageBlock $pageBlock): void
     {
         // Новая версия экземпляра делает недоступными все его записи; старые истекут по TTL.
-        $this->store()->forget($this->blockVersionKey($pageBlock));
+        $this->store()->forget($this->blockVersionKey($pageBlock->id));
+    }
+
+    public function forgetRemovedBlock(int $pageBlockId): bool
+    {
+        $key = $this->blockVersionKey($pageBlockId);
+        $store = $this->store();
+
+        return $store->forget($key) || $store->missing($key);
     }
 
     /**
@@ -241,7 +249,7 @@ class CacheManager
         $parts = [
             $this->prefix, 'block', $pageBlock->id,
             $this->token($this->blocksGenerationKey()),
-            $this->token($this->blockVersionKey($pageBlock)),
+            $this->token($this->blockVersionKey($pageBlock->id)),
         ];
 
         if ($pageBlock->cache_key) {
@@ -251,9 +259,9 @@ class CacheManager
         return implode(':', $parts);
     }
 
-    protected function blockVersionKey(PageBlock $pageBlock): string
+    protected function blockVersionKey(int $pageBlockId): string
     {
-        return "{$this->prefix}:block:{$pageBlock->id}:version";
+        return "{$this->prefix}:block:{$pageBlockId}:version";
     }
 
     /**

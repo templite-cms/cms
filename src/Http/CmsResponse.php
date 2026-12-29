@@ -22,21 +22,20 @@ class CmsResponse
             'two_factor_trust_days' => (int) CmsConfig::getValue('two_factor_trust_days', config('cms.two_factor.trust_days', 0)),
         ];
 
-        $keys = app(\Templite\Cms\Services\Ai\AiKeyService::class);
-        $activeKey = $user ? $keys->activeFor($user) : null;
-
-        $canUseAi = $user ? $keys->canUse($user) : false;
+        $enabled = app(\Templite\Cms\Services\Ai\AiSettingsService::class)->isEnabled();
+        $canUseAi = $enabled && $user?->hasPermission('ai.use');
 
         // Панель ассистента — остров на каждой странице. Флаг только прячет UI:
         // доступ всё равно проверяют маршруты /ai/*.
         $cmsConfig['ai'] = [
-            'enabled' => app(\Templite\Cms\Services\Ai\AiSettingsService::class)->isEnabled(),
+            'enabled' => $enabled,
+            'connections_url' => \Templite\Cms\Services\Ai\Connections\AiBrowser::path(request()).'/connections',
             'can_use' => $canUseAi,
-            'has_key' => (bool) $activeKey,
             // Ход агента идёт в фоне — остров чата подключится к нему сразу, даже
             // с закрытой панелью: правкам редактора и индикатору в шапке она не нужна.
             'active_run' => $canUseAi
                 ? \Templite\Cms\Models\AiRun::where('manager_id', $user->id)
+                    ->whereNotNull('connection_id')
                     ->whereIn('status', \Templite\Cms\Models\AiRun::ACTIVE)
                     ->latest('id')
                     ->first()?->brief()

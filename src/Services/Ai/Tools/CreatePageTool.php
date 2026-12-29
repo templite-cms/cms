@@ -27,7 +27,7 @@ class CreatePageTool implements Tool
         ];
     }
 
-    public function execute(array $args, ?EditorContext $ctx): array
+    public function execute(array $args, ?EditorContext $ctx, string $channel = ToolCatalog::CHANNEL_ASSISTANT): array
     {
         if ($denied = $this->denyWithoutPermission('pages.create')) {
             return $denied;
@@ -36,7 +36,11 @@ class CreatePageTool implements Tool
         if ($metadata && ($denied = $this->denyWithoutPermission('settings.edit'))) {
             return $denied;
         }
-        $payload = $this->pagePayload($args) + ['parent_id' => $args['parent_id'] ?? null, 'status' => 1];
+        $args = $this->forPageChannel($args, $channel);
+        $payload = $this->pagePayload($args) + [
+            'parent_id' => $args['parent_id'] ?? null,
+            'status' => $channel === ToolCatalog::CHANNEL_MCP ? 1 : 0,
+        ];
         $request = Request::create('/api/cms/pages', 'POST', $payload);
         $request->setUserResolver(fn () => $this->currentManager());
 

@@ -6,7 +6,6 @@ use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Gate;
 use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
 use Templite\Cms\Models\Manager;
@@ -26,8 +25,7 @@ use Templite\Cms\Support\IpAllowlist;
  * Этот middleware:
  * 1. Проверяет наличие аутентифицированного менеджера
  * 2. Обновляет last_active для session-based запросов
- * 3. Определяет Gates на основе permissions из ManagerType или personal_permissions
- * 4. Проверяет конкретное право (если передано параметром)
+ * 3. Проверяет конкретное право (если передано параметром)
  */
 class AuthManager
 {
@@ -129,12 +127,8 @@ class AuthManager
                 ->update(['last_active' => now()]);
         }
 
-        // Определяем Gates из permissions (включая wildcard через Gate::before)
-        $this->defineGates($manager);
-        $this->defineWildcardGate($manager);
-
         // Проверка конкретного права (если передано)
-        if ($permission && !$this->hasPermission($manager, $permission)) {
+        if ($permission && !$manager->hasPermission($permission)) {
             if ($request->expectsJson()) {
                 return response()->json([
                     'success' => false,
@@ -158,78 +152,5 @@ class AuthManager
             'code' => 'ip_not_allowed',
             'message' => 'Доступ с этого IP-адреса запрещён.',
         ], 403);
-    }
-
-    /**
-     * Определение Laravel Gates на основе permissions менеджера.
-     */
-    protected function defineGates(mixed $manager): void
-    {
-        $permissions = $this->getPermissions($manager);
-
-        foreach ($permissions as $permission) {
-            Gate::define($permission, function () {
-                return true;
-            });
-        }
-    }
-
-    /**
-     * Получить список прав менеджера.
-     * Если use_personal_permissions — берём personal_permissions.
-     * Иначе — permissions из manager_type.
-     */
-    protected function getPermissions(mixed $manager): array
-    {
-        if ($manager->use_personal_permissions && !empty($manager->personal_permissions)) {
-            return $manager->personal_permissions;
-        }
-
-        $manager->loadMissing('managerType');
-
-        return $manager->managerType?->permissions ?? [];
-    }
-
-    /**
-     * Wildcard Gate: если у менеджера есть '*' или 'group.*', разрешить доступ.
-     * Нужно для корректной работы middleware can:permission с wildcard-правами.
-     */
-    protected function defineWildcardGate(mixed $manager): void
-    {
-        $permissions = $this->getPermissions($manager);
-
-        Gate::before(function ($user, $ability) use ($permissions) {
-            if (in_array('*', $permissions)) {
-                return true;
-            }
-
-            $group = explode('.', $ability)[0] ?? '';
-            if (in_array($group . '.*', $permissions)) {
-                return true;
-            }
-
-            return null; // продолжить обычную проверку Gates
-        });
-    }
-
-    /**
-     * Проверить конкретное право.
-     */
-    protected function hasPermission(mixed $manager, string $permission): bool
-    {
-        $permissions = $this->getPermissions($manager);
-
-        // Wildcard: если есть '*', доступ ко всему
-        if (in_array('*', $permissions)) {
-            return true;
-        }
-
-        // Группы: pages.* даёт доступ к pages.view, pages.create и т.д.
-        $group = explode('.', $permission)[0] ?? '';
-        if (in_array($group . '.*', $permissions)) {
-            return true;
-        }
-
-        return in_array($permission, $permissions);
     }
 }

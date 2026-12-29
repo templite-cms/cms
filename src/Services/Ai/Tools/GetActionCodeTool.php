@@ -48,25 +48,8 @@ class GetActionCodeTool implements Tool
         ], fn ($value) => $value !== null);
     }
 
-    /** Код по принципу трёх источников: storage, затем файл класса через Reflection. */
     private function fromDisk(Action $action): ?string
     {
-        $path = storage_path('cms/actions/' . basename($action->slug) . '.php');
-
-        if (is_file($path)) {
-            return (string) file_get_contents($path);
-        }
-
-        if (!$action->class_name || !class_exists($action->class_name)) {
-            return null;
-        }
-
-        try {
-            $file = (new \ReflectionClass($action->class_name))->getFileName();
-        } catch (\ReflectionException) {
-            return null;
-        }
-
-        return $file && is_file($file) ? (string) file_get_contents($file) : null;
+        return app(\Templite\Cms\Services\Ai\Changes\ActionChanges::class)->read($action);
     }
 }

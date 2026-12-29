@@ -1,0 +1,21 @@
+.ai-folio-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    padding: 28px 6vw;
+    background: #fff9f1;
+    color: #35291f;
+    border-bottom: 1px solid #d5c7b5;
+    overflow-wrap: anywhere;
+    strong { font: bold 26px/1.1 Georgia, serif; letter-spacing: -.04em; }
+    strong::before { content: '✳'; color: #a64b22; margin-right: .4em; }
+    nav { display: flex; flex-wrap: wrap; gap: 6px 1.4em; }
+    a { color: inherit; font: 500 16px/2.1 system-ui, sans-serif; text-decoration: none; }
+    @media (max-width: 520px) {
+        nav { column-gap: .85rem; }
+        a { font-size: 14px; }
+    }
+    a[aria-current], a:hover { color: #8c3719; text-decoration: underline; text-underline-offset: .4em; }
+}

@@ -87,7 +87,7 @@ class CoreSettingsController extends Controller
             ]
         );
 
-        $settings = CmsConfig::where('key', '!=', ContentSecurityPolicy::KEY)->orderBy('order')->get();
+        $settings = CmsConfig::whereNotIn('key', [ContentSecurityPolicy::KEY, 'ai.enabled'])->orderBy('order')->get();
 
         $grouped = $settings->groupBy('group')->map(function ($items) {
             return $items->values();
@@ -117,6 +117,10 @@ class CoreSettingsController extends Controller
         $data = $request->validate([
             'values' => 'required|array',
         ]);
+
+        foreach (array_keys($data['values']) as $key) {
+            abort_if(CmsConfig::retired($key) || strtolower(trim($key)) === 'ai.enabled', 422);
+        }
 
         $hasPolicy = array_key_exists(ContentSecurityPolicy::KEY, $data['values']);
         if ($hasPolicy) {

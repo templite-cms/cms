@@ -146,6 +146,10 @@ class AiRunsController extends Controller
             AiRun::whereKey($run->id)->where('status', AiRun::RUNNING)->update(['cancel_requested_at' => now()]);
         }
 
+        if ($run->remote_run_id) {
+            app(\Templite\Cms\Services\Ai\Connections\RunGrants::class)->stop(['run_id' => $run->id]);
+        }
+
         return $this->success($run->fresh()->brief());
     }
 
@@ -167,6 +171,10 @@ class AiRunsController extends Controller
 
             if (! $locked || $locked->status !== AiRun::QUEUED) {
                 return $locked?->status;
+            }
+
+            if ($locked->remote_run_id) {
+                app(\Templite\Cms\Services\Ai\Connections\RunGrants::class)->stop(['run_id' => $locked->id]);
             }
 
             // Ход удалится каскадом вместе с сообщением пользователя.

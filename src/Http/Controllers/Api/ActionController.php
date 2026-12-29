@@ -119,6 +119,13 @@ class ActionController extends Controller
 
             // Валидация кода через токенизатор (whitelist-подход)
             $this->validateActionCode($data['code']);
+            $inspection = null;
+            $channel = app(\Templite\Cms\Services\ActionChannel::class)->forEntity('action', $action->id, null);
+            if ($channel['via'] === 'assistant' && config('templite-ai.isolation')) {
+                $inspection = app(\Templite\Cms\Services\Ai\Changes\ActionChanges::class)->inspect([
+                    'action_id'=>$action->id,'code'=>$data['code'],'allow_http'=>$data['allow_http'] ?? $action->allow_http,
+                ]);
+            }
 
             $path = storage_path('cms/actions');
             if (!is_dir($path)) {
@@ -131,7 +138,7 @@ class ActionController extends Controller
             // Вычисляем и сохраняем хэш кода для проверки целостности
             $data['code_hash'] = $this->codeValidator->hashCode($data['code']);
 
-            $parsed = $this->parseActionMethods($data['code'], $filePath);
+            $parsed = $inspection ?? $this->parseActionMethods($data['code'], $filePath);
             $data['params'] = $parsed['params'];
             $data['returns'] = $parsed['returns'];
 

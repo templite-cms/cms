@@ -9,6 +9,14 @@ trait WritesPageProperties
 {
     use ChecksManagerPermission;
 
+    /** Публикацией и расписанием в чате управляет только менеджер через редактор. */
+    public function forPageChannel(array $properties, string $channel): array
+    {
+        return $channel === ToolCatalog::CHANNEL_MCP
+            ? $properties
+            : Arr::except($properties, ['status', 'publish_at', 'unpublish_at']);
+    }
+
     private function pageProperties(): array
     {
         return [

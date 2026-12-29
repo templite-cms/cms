@@ -12,7 +12,7 @@ use Laravel\Sanctum\PersonalAccessToken;
 use Templite\Cms\Http\Resources\ManagerResource;
 use Templite\Cms\Models\Manager;
 use Templite\Cms\Models\ManagerSession;
-use Templite\Cms\Services\ModuleRegistry;
+use Templite\Cms\Models\ManagerType;
 use Templite\Cms\Support\IpAllowlist;
 
 class ManagerController extends Controller
@@ -27,7 +27,7 @@ class ManagerController extends Controller
     /** @OA\Post(path="/managers", summary="Создать менеджера", tags={"Managers"}, security={{"bearerAuth":{}}}, @OA\RequestBody(required=true, @OA\JsonContent(required={"login","password","type_id"}, @OA\Property(property="login", type="string"), @OA\Property(property="password", type="string"), @OA\Property(property="type_id", type="integer"))), @OA\Response(response=201, description="Создано")) */
     public function store(Request $request): JsonResponse
     {
-        $allowedPermissions = $this->getAllowedPermissionValues();
+        $allowedPermissions = ManagerType::assignablePermissions();
 
         $data = $request->validate([
             'login' => 'required|string|max:255|unique:managers',
@@ -37,15 +37,14 @@ class ManagerController extends Controller
             'type_id' => 'required|integer|exists:manager_types,id',
             'allowed_ips' => ['nullable', new IpAllowlist],
             'settings' => 'nullable|array',
-            'personal_permissions' => 'nullable|array',
+            'personal_permissions' => 'nullable|array|list',
             'personal_permissions.*' => ['string', Rule::in($allowedPermissions)],
             'use_personal_permissions' => 'boolean',
             'avatar_id' => 'nullable|integer|exists:files,id',
             'is_active' => 'boolean',
         ]);
 
-        // Проверка прав на установку personal_permissions
-        if ($error = $this->validatePermissionAssignment($data)) {
+        if ($error = $this->preparePermissions($data)) {
             return $error;
         }
 
@@ -80,18 +79,20 @@ class ManagerController extends Controller
         $currentManager = auth()->user();
         $manager = Manager::findOrFail($id);
 
-        // 1. Запрет редактирования собственных прав
+        // Запрет редактирования собственных прав
         if ($currentManager->id === $manager->id) {
-            if ($request->has('personal_permissions') || $request->has('use_personal_permissions')) {
+            if ($request->hasAny(['personal_permissions', 'use_personal_permissions'])
+                || ($request->has('type_id') && $request->integer('type_id') !== (int) $manager->type_id)) {
                 $this->logAction('permissions_self_edit_blocked', 'manager', $manager->id, [
                     'attempted_permissions' => $request->input('personal_permissions'),
+                    'attempted_type' => $request->integer('type_id'),
                     'attempted_use_personal' => $request->input('use_personal_permissions'),
                 ]);
                 return $this->error('Запрещено редактировать собственные права доступа.', 403);
             }
         }
 
-        $allowedPermissions = $this->getAllowedPermissionValues();
+        $allowedPermissions = [...ManagerType::assignablePermissions(), ...($manager->personal_permissions ?? [])];
 
         $data = $request->validate([
             'login' => 'sometimes|string|max:255|unique:managers,login,' . $id,
@@ -101,15 +102,14 @@ class ManagerController extends Controller
             'type_id' => 'sometimes|integer|exists:manager_types,id',
             'allowed_ips' => ['nullable', new IpAllowlist],
             'settings' => 'nullable|array',
-            'personal_permissions' => 'nullable|array',
+            'personal_permissions' => 'nullable|array|list',
             'personal_permissions.*' => ['string', Rule::in($allowedPermissions)],
             'use_personal_permissions' => 'boolean',
             'avatar_id' => 'nullable|integer|exists:files,id',
             'is_active' => 'boolean',
         ]);
 
-        // Проверка прав на установку personal_permissions
-        if ($error = $this->validatePermissionAssignment($data)) {
+        if ($error = $this->preparePermissions($data, $manager)) {
             return $error;
         }
 
@@ -140,7 +140,7 @@ class ManagerController extends Controller
         if ($permissionsChanged || $usePersonalChanged) {
             $this->logAction('permissions_changed', 'manager', $manager->id, [
                 'old_permissions' => $oldPermissions,
-                'new_permissions' => $data['personal_permissions'] ?? $oldPermissions,
+                'new_permissions' => $manager->personal_permissions,
                 'old_use_personal' => $oldUsePersonal,
                 'new_use_personal' => $data['use_personal_permissions'] ?? $oldUsePersonal,
                 'changed_by' => $currentManager->id,
@@ -158,6 +158,9 @@ class ManagerController extends Controller
         }
 
         $manager = Manager::findOrFail($id);
+        if (auth()->user()->getExceedingPermissions($manager->getPermissions())) {
+            return $this->error('Недостаточно прав для удаления этого менеджера.', 403);
+        }
         $login = $manager->login;
         $manager->delete();
 
@@ -203,64 +206,30 @@ class ManagerController extends Controller
         return $this->success(['deleted' => $count], 'Все сессии завершены.');
     }
 
-    /**
-     * Получить полный список допустимых значений permissions для валидации.
-     *
-     * Собирает permissions из ModuleRegistry (динамически из всех зарегистрированных модулей).
-     * Если ModuleRegistry недоступен — использует fallback из config('cms.permissions').
-     * Wildcard '*' всегда допустим (проверяется отдельно в validatePermissionAssignment).
-     *
-     * @return array Плоский массив допустимых permission-строк, включая '*'
-     */
-    private function getAllowedPermissionValues(): array
+    private function preparePermissions(array &$data, ?Manager $manager = null): ?JsonResponse
     {
-        try {
-            $registry = app(ModuleRegistry::class);
-            $permissions = $registry->getPermissionKeys();
-        } catch (\Throwable) {
-            $permissions = [];
-        }
-
-        // Fallback: если модули не зарегистрированы, берём из конфига
-        if (empty($permissions)) {
-            $permissions = config('cms.permissions', []);
-        }
-
-        // Wildcard '*' — допустим (дополнительно проверяется в validatePermissionAssignment)
-        $permissions[] = '*';
-
-        return array_unique($permissions);
-    }
-
-    /**
-     * Валидация назначения прав: проверка привилегий текущего менеджера.
-     *
-     * @return JsonResponse|null null если всё ОК, JsonResponse с ошибкой если запрещено
-     */
-    private function validatePermissionAssignment(array $data): ?JsonResponse
-    {
-        // Если personal_permissions не передаётся — нечего проверять
-        if (!array_key_exists('personal_permissions', $data) || $data['personal_permissions'] === null) {
-            return null;
-        }
-
         /** @var Manager $currentManager */
         $currentManager = auth()->user();
-
-        // 2. Установка personal_permissions разрешена только администраторам (*)
-        //    или менеджерам, чьи права покрывают назначаемые
-        $requestedPermissions = $data['personal_permissions'];
-
-        // Назначение wildcard (*) разрешено только администраторам
-        if (in_array('*', $requestedPermissions, true) && !$currentManager->isAdmin()) {
-            $this->logAction('permissions_escalation_blocked', 'manager', null, [
-                'attempted_permissions' => $requestedPermissions,
-                'manager_id' => $currentManager->id,
-            ]);
-            return $this->error('Только администратор может назначить полные права (*).', 403);
+        if ($manager && $currentManager->getExceedingPermissions($manager->getPermissions())) {
+            return $this->error('Недостаточно прав для изменения этого менеджера.', 403);
         }
 
-        // 3. Валидация: назначаемые права не должны превышать права текущего менеджера
+        $typeId = (int) ($data['type_id'] ?? $manager?->type_id);
+        $personal = (bool) ($data['use_personal_permissions'] ?? $manager?->use_personal_permissions);
+        $enabling = $personal && !$manager?->use_personal_permissions;
+        $changingType = $typeId !== (int) $manager?->type_id;
+        $inheriting = !$personal && $manager?->use_personal_permissions;
+        $requestedPermissions = $data['personal_permissions'] ?? [];
+
+        if ($changingType || $inheriting || $enabling) {
+            $typePermissions = ManagerType::findOrFail($typeId)->permissions ?? [];
+            // Отсутствие списка при включении означает копию. Явный [] запрещает всё.
+            if ($enabling && !array_key_exists('personal_permissions', $data)) {
+                $data['personal_permissions'] = $typePermissions;
+            }
+            $requestedPermissions = array_unique([...$requestedPermissions, ...$typePermissions]);
+        }
+
         $exceeding = $currentManager->getExceedingPermissions($requestedPermissions);
 
         if (!empty($exceeding)) {

@@ -92,6 +92,8 @@ class AiRun extends Model
         return [
             'id' => $this->id,
             'session_id' => $this->session_id,
+            'templite' => (bool) $this->connection_id,
+            ...(($this->context['profile'] ?? null) === 'site' ? ['site' => true] : []),
             'status' => $this->status,
             'message_id' => $this->message_id,
             'assistant_message_id' => $this->assistant_message_id,

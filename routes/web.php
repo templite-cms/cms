@@ -19,6 +19,9 @@ use Templite\Cms\Http\Controllers\Web\DirectActionController;
 |
 */
 
+Route::get('/cms-design/{file}/content', \Templite\Cms\Http\Controllers\Web\DesignAssetController::class)
+    ->where('file', '[a-z0-9-]+\.(jpg|woff2)')->name('cms.design-asset');
+
 Route::middleware(['web', 'cms.security_headers', 'cms.global_fields', 'cms.timezone'])->group(function () {
 
     // Direct Action (CSRF проверяется per-action через csrfEnabled() в классе действия)

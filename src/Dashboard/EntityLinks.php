@@ -56,7 +56,6 @@ class EntityLinks
         'scheduled_task' => ['Задача расписания', 'cms.core-settings.index', ['tab' => 'tasks']],
         'schedule_task' => ['Задача расписания', 'cms.core-settings.index', ['tab' => 'tasks']],
         'export_import' => ['Экспорт и импорт', 'cms.export-import.index'],
-        'ai_key' => ['Ключ ИИ', 'cms.ai-settings.index'],
         'ai_settings' => ['Настройки ИИ', 'cms.ai-settings.index'],
     ];
 

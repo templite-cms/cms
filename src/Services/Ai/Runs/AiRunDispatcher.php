@@ -33,7 +33,8 @@ class AiRunDispatcher
         if ($run->driver === 'queue') {
             // afterCommit: если startNext вызовут внутри внешней транзакции,
             // воркер не должен взять ход раньше, чем его статус станет виден.
-            RunAgentJob::dispatch($run->id)->onQueue(RunSettings::queueName())->afterCommit();
+            RunAgentJob::dispatch($run->id, ($run->context['profile'] ?? null) === 'assistant')
+                ->onQueue(RunSettings::queueName())->afterCommit();
 
             return;
         }
@@ -59,12 +60,21 @@ class AiRunDispatcher
                 return null;
             }
 
+            // Локальные задания прежней версии не передаём ни воркеру, ни Gateway.
+            $legacy = AiRun::where('session_id', $sessionId)->where('status', AiRun::QUEUED)
+                ->whereNull('connection_id')->orderBy('id')->get();
+            foreach ($legacy as $run) {
+                app(RunFinalizer::class)->finalize($run, AiRun::INTERRUPTED, [
+                    'code' => 'NEW_CHAT', 'message' => 'Для Templite AI начните новый диалог.',
+                ], fn (AiRun $current) => $current->status === AiRun::QUEUED && ! $current->connection_id);
+            }
+
             $next = AiRun::where('session_id', $sessionId)
                 ->where('status', AiRun::QUEUED)
                 ->orderBy('id')
                 ->first();
 
-            if (! $next) {
+            if (! $next || ! $next->connection_id || ! $next->remote_run_id) {
                 return null;
             }
 

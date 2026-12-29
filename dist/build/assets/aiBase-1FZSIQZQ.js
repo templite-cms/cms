@@ -1,0 +1,1 @@
+function t(a){if(!a){const e=globalThis.document?.getElementById?.("ai-chat-props");e&&(a=JSON.parse(e.textContent).cmsConfig?.ai?.connections_url)}return a?.replace(/\/connections$/,"")||"/api/cms/ai"}export{t as a};

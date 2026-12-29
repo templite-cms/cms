@@ -36,9 +36,6 @@ return [
     // Максимальный размер загрузки (MB)
     'max_upload_size' => env('CMS_MAX_UPLOAD_SIZE', 50),
 
-    // Санитизация SVG при загрузке (удаление скриптов, event-handler'ов)
-    'sanitize_svg' => env('CMS_SANITIZE_SVG', true),
-
     // Допустимые типы файлов
     'allowed_file_types' => [
         'image' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'],
@@ -72,11 +69,7 @@ return [
         // false — ход выполняется в PHP-процессе после отправки ответа, без воркера очереди
         'queue' => env('CMS_AI_QUEUE', true),
         'queue_name' => env('CMS_AI_QUEUE_NAME', 'default'),
-        'max_tokens' => (int) env('CMS_AI_MAX_TOKENS', 8000),
         'tool_result_limit' => (int) env('CMS_AI_TOOL_RESULT_LIMIT', 8000),
-        // Доля окна модели, после которой история сжимается
-        'compact_threshold' => (float) env('CMS_AI_COMPACT_THRESHOLD', 0.7),
-        'default_context_length' => 32000,
         'events_ttl_days' => 7,
     ],
 
@@ -102,6 +95,10 @@ return [
         'blocks.view',
         'blocks.create',
         'blocks.edit',
+        'blocks.code',
+        'ai.use',
+        'ai.connections.manage',
+        'ai.apply_code',
         'blocks.delete',
         'block_types.view',
         'block_types.create',

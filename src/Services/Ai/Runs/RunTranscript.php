@@ -30,6 +30,8 @@ final class RunTranscript
     /** @var array<int,string> */
     public array $toolLog = [];
 
+    public ?array $proposal = null;
+
     public bool $truncated = false;
 
     public bool $compacted = false;
@@ -106,6 +108,9 @@ final class RunTranscript
             case 'compacted':
                 $this->compacted = true;
                 break;
+            case 'proposal':
+                $this->proposal = $data;
+                break;
             case 'error':
                 $this->error = [
                     'code' => (string) ($data['code'] ?? 'error'),
@@ -139,6 +144,7 @@ final class RunTranscript
     public function meta(): array
     {
         return array_filter([
+            'proposal' => $this->proposal,
             'tools' => $this->tools,
             'links' => $this->links,
             'images' => $this->images,

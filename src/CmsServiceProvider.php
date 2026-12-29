@@ -2,9 +2,13 @@
 
 namespace Templite\Cms;
 
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Queue\Worker;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Routing\Router;
 use Templite\Cms\Http\Middleware\AddSecurityHeaders;
@@ -14,9 +18,13 @@ use Templite\Cms\Http\Middleware\HoneypotProtection;
 use Templite\Cms\Http\Middleware\OptimizeImages;
 use Templite\Cms\Http\Middleware\Timezone;
 use Templite\Cms\Jobs\RunScheduledAction;
+use Templite\Cms\Models\Manager;
 use Templite\Cms\Models\Queue;
 use Templite\Cms\Models\ScheduledTask;
 use Templite\Cms\Services\ActionRegistry;
+use Templite\Cms\Services\Ai\Changes\DraftCleanup;
+use Templite\Cms\Services\Ai\Connections\AiBrowser;
+use Templite\Cms\Services\Ai\Connections\RunGrants;
 use Templite\Cms\Services\BlockRegistry;
 use Templite\Cms\Services\CacheManager;
 use Templite\Cms\Services\ComponentRegistry;
@@ -36,6 +44,7 @@ class CmsServiceProvider extends ServiceProvider
 
         // 1. Конфигурация
         $this->mergeConfigFrom(__DIR__ . '/../config/cms.php', 'cms');
+        $this->mergeConfigFrom(__DIR__ . '/../config/templite-ai.php', 'templite-ai');
 
         // 2. Модульная система
         $this->app->singleton(ModuleRegistry::class);
@@ -77,6 +86,11 @@ class CmsServiceProvider extends ServiceProvider
 
         // 0. Auth guard & provider для менеджеров CMS
         $this->configureAuth();
+        // Не сохраняем разрешения предыдущего запроса в Gate.
+        Gate::before(static function ($user, string $ability): ?bool {
+            return $user instanceof Manager && $user->hasPermission($ability) ? true : null;
+        });
+        $this->registerAiConnectionEvents();
 
         // 1. Миграции
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
@@ -150,6 +164,7 @@ class CmsServiceProvider extends ServiceProvider
 
             // Команды
             $this->commands([
+                Console\Commands\RotateAiConnections::class,
                 Console\Commands\CmsInstallCommand::class,
                 Console\Commands\CmsUpdateCommand::class,
                 Console\Commands\MakeBlockCommand::class,
@@ -258,6 +273,24 @@ class CmsServiceProvider extends ServiceProvider
         $router->aliasMiddleware('cms.security_headers', AddSecurityHeaders::class);
     }
 
+    private function registerAiConnectionEvents(): void
+    {
+        Event::listen([Login::class, Logout::class], static function (Login|Logout $event): void {
+            if ($event->guard === 'manager') {
+                app(AiBrowser::class)->logout();
+            }
+        });
+        Manager::deleted(static function (Manager $manager): void {
+            app(RunGrants::class)->stop(['manager_id' => $manager->id]);
+        });
+        Manager::updated(static function (Manager $manager): void {
+            if ($manager->wasChanged(['is_active', 'type_id', 'personal_permissions', 'use_personal_permissions'])
+                && (! $manager->is_active || ! $manager->fresh()->hasPermission('ai.use'))) {
+                app(RunGrants::class)->stop(['manager_id' => $manager->id]);
+            }
+        });
+    }
+
     /**
      * Регистрация расписания команд.
      */
@@ -279,6 +312,11 @@ class CmsServiceProvider extends ServiceProvider
                 });
 
                 $schedule = $this->app->make(\Illuminate\Console\Scheduling\Schedule::class);
+
+                $schedule->call(static fn () => app(RunGrants::class)->sweep())
+                    ->name('cms:ai-grants')->everyMinute()->withoutOverlapping(5);
+                $schedule->call(static fn () => app(DraftCleanup::class)->sweep())
+                    ->name('cms:ai-draft-cleanup')->everyMinute()->withoutOverlapping(5);
 
                 // Register scheduled tasks from DB
                 foreach ($config['tasks'] as $task) {

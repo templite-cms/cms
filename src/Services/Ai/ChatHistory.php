@@ -5,8 +5,8 @@ namespace Templite\Cms\Services\Ai;
 use Illuminate\Support\Facades\DB;
 use Templite\Cms\Models\AiChatMessage;
 use Templite\Cms\Models\AiChatSession;
-use Templite\Cms\Models\AiKey;
 use Templite\Cms\Models\AiRun;
+use Templite\Cms\Services\Ai\Connections\ConnectionError;
 
 /**
  * История диалогов с ассистентом: сессии, начало хода и ретеншн.
@@ -16,57 +16,26 @@ class ChatHistory
     /** Сколько сессий держим на менеджера. */
     public const KEEP_SESSIONS = 50;
 
-    public function sessionFor(?int $sessionId, int $managerId, ?AiKey $key): ResolvedSession
+    public function createSession(int $managerId): AiChatSession
     {
-        if ($sessionId) {
-            $session = AiChatSession::where('manager_id', $managerId)->find($sessionId);
-
-            if ($session) {
-                return $this->syncKey($session, $key);
-            }
-        }
-
-        return new ResolvedSession($this->createSession($managerId, $key), false);
-    }
-
-    public function createSession(int $managerId, ?AiKey $key = null, ?string $model = null): AiChatSession
-    {
-        // Новый диалог продолжает на тех же моделях, что и прошлый: выбирать
-        // их каждый раз заново — лишний шаг.
-        $last = AiChatSession::where('manager_id', $managerId)
-            ->where('key_id', $key?->id)
-            ->latest('updated_at')
-            ->first(['model', 'image_model']);
-
-        $session = AiChatSession::create([
-            'manager_id' => $managerId,
-            'key_id' => $key?->id,
-            'model' => $model ?? $last?->model,
-            'image_model' => $last?->image_model,
-        ]);
-
-        $this->prune($managerId);
+        $session = AiChatSession::create(['manager_id' => $managerId]);
+        $this->prune($session);
 
         return $session;
     }
 
-    /**
-     * Рабочий ключ сменился — модели прежнего провайдера на этом диалоге
-     * больше не годятся, сбрасываем их на дефолты нового ключа.
-     */
-    private function syncKey(AiChatSession $session, ?AiKey $key): ResolvedSession
+    /** Пустые и старые диалоги не получают плательщика задним числом. */
+    public function forPayer(int $managerId, int $sessionId, string $payer, bool $lock = false): AiChatSession
     {
-        if (! $key || $session->key_id === $key->id) {
-            return new ResolvedSession($session, false);
+        $session = AiChatSession::where('manager_id', $managerId)
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->findOrFail($sessionId);
+
+        if ($session->runs()->distinct()->pluck('connection_id')->all() !== [$payer]) {
+            throw new ConnectionError('NEW_CHAT');
         }
 
-        $session->update([
-            'key_id' => $key->id,
-            'model' => null,
-            'image_model' => null,
-        ]);
-
-        return new ResolvedSession($session, true);
+        return $session;
     }
 
     /**
@@ -149,22 +118,24 @@ class ChatHistory
             ->where('role', 'user')
             ->where('meta->request_id', $requestId)
             ->where('created_at', '>=', now()->subMinutes(10))
-            ->whereHas('session', fn ($q) => $q->where('manager_id', $managerId))
+            ->whereHas('session', fn ($q) => $q->templite()->where('manager_id', $managerId))
             ->orderByDesc('id')
             ->first(['id']);
 
         return $message ? AiRun::where('message_id', $message->id)->first() : null;
     }
 
-    private function prune(int $managerId): void
+    private function prune(AiChatSession $new): void
     {
-        $keepIds = AiChatSession::where('manager_id', $managerId)
-            ->orderByDesc('updated_at')
-            ->limit(self::KEEP_SESSIONS)
-            ->pluck('id');
+        $previous = AiChatSession::where('manager_id', $new->manager_id)->whereKeyNot($new->id);
+        $active = fn ($query) => $query->whereIn('status', AiRun::ACTIVE);
 
-        AiChatSession::where('manager_id', $managerId)
-            ->whereNotIn('id', $keepIds)
-            ->delete();
+        // Работающие диалоги входят в лимит и имеют приоритет над закрытыми.
+        // Если все 50 ещё работают, отложим очистку до следующего создания.
+        $keepIds = (clone $previous)->select('id')->withExists(['runs as busy' => $active])
+            ->orderByDesc('busy')->orderByDesc('updated_at')->orderByDesc('id')
+            ->limit(self::KEEP_SESSIONS - 1)->get()->modelKeys();
+
+        $previous->whereNotIn('id', $keepIds)->whereDoesntHave('runs', $active)->delete();
     }
 }
